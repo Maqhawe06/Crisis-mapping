@@ -1,0 +1,334 @@
+5
+  # Do not change the title, if the title changes, the import paths will be broken
+  title: Api
+  version: 0.1.0
+  description: API specification
+  description: Crisis Mapping API specification
+servers:
+  - url: /api
+    description: Base API path
+tags:
+  - name: health
+    description: Health operations
+  - name: incidents
+    description: Crisis incident operations
+  - name: dashboard
+    description: Dashboard summary operations
+paths:
+  /healthz:
+    get:
+-0
++161
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+  /incidents:
+    get:
+      operationId: listIncidents
+      tags: [incidents]
+      summary: List all incidents
+      parameters:
+        - name: category
+          in: query
+          schema:
+            type: string
+        - name: severity
+          in: query
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: List of incidents
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Incident"
+    post:
+      operationId: createIncident
+      tags: [incidents]
+      summary: Submit a new incident report
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateIncidentBody"
+      responses:
+        "201":
+          description: Incident created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Incident"
+  /incidents/{id}:
+    get:
+      operationId: getIncident
+      tags: [incidents]
+      summary: Get a single incident
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Incident details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Incident"
+        "404":
+          description: Not found
+    patch:
+      operationId: updateIncident
+      tags: [incidents]
+      summary: Update an incident
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateIncidentBody"
+      responses:
+        "200":
+          description: Updated incident
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Incident"
+    delete:
+      operationId: deleteIncident
+      tags: [incidents]
+      summary: Delete an incident
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+  /dashboard/summary:
+    get:
+      operationId: getDashboardSummary
+      tags: [dashboard]
+      summary: Get dashboard summary statistics
+      responses:
+        "200":
+          description: Dashboard summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardSummary"
+  /dashboard/by-category:
+    get:
+      operationId: getIncidentsByCategory
+      tags: [dashboard]
+      summary: Get incident counts grouped by category
+      responses:
+        "200":
+          description: Category breakdown
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CategoryCount"
+  /dashboard/by-severity:
+    get:
+      operationId: getIncidentsBySeverity
+      tags: [dashboard]
+      summary: Get incident counts grouped by severity
+      responses:
+        "200":
+          description: Severity breakdown
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SeverityCount"
+  /dashboard/recent-activity:
+    get:
+      operationId: getRecentActivity
+      tags: [dashboard]
+      summary: Get recent incident activity feed
+      responses:
+        "200":
+          description: Recent activity
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Incident"
+components:
+  schemas:
+    HealthStatus:
+-0
++153
+      required:
+        - status
+    Incident:
+      type: object
+      properties:
+        id:
+          type: integer
+        title:
+          type: string
+        description:
+          type: string
+        category:
+          type: string
+          enum: [flood, earthquake, fire, conflict, displacement, disease, infrastructure, other]
+        severity:
+          type: string
+          enum: [low, medium, high, critical]
+        status:
+          type: string
+          enum: [reported, verified, responding, resolved]
+        latitude:
+          type: number
+        longitude:
+          type: number
+        location_name:
+          type: string
+        reported_by:
+          type: string
+        photo_url:
+          type: string
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+      required:
+        - id
+        - title
+        - category
+        - severity
+        - status
+        - latitude
+        - longitude
+        - location_name
+        - reported_by
+        - created_at
+        - updated_at
+    CreateIncidentBody:
+      type: object
+      properties:
+        title:
+          type: string
+        description:
+          type: string
+        category:
+          type: string
+          enum: [flood, earthquake, fire, conflict, displacement, disease, infrastructure, other]
+        severity:
+          type: string
+          enum: [low, medium, high, critical]
+        latitude:
+          type: number
+        longitude:
+          type: number
+        location_name:
+          type: string
+        reported_by:
+          type: string
+        photo_url:
+          type: string
+          nullable: true
+      required:
+        - title
+        - category
+        - severity
+        - latitude
+        - longitude
+        - location_name
+        - reported_by
+    UpdateIncidentBody:
+      type: object
+      properties:
+        title:
+          type: string
+        description:
+          type: string
+        category:
+          type: string
+          enum: [flood, earthquake, fire, conflict, displacement, disease, infrastructure, other]
+        severity:
+          type: string
+          enum: [low, medium, high, critical]
+        status:
+          type: string
+          enum: [reported, verified, responding, resolved]
+        latitude:
+          type: number
+        longitude:
+          type: number
+        location_name:
+          type: string
+        reported_by:
+          type: string
+        photo_url:
+          type: string
+          nullable: true
+    DashboardSummary:
+      type: object
+      properties:
+        total_incidents:
+          type: integer
+        active_incidents:
+          type: integer
+        critical_incidents:
+          type: integer
+        resolved_incidents:
+          type: integer
+        affected_regions:
+          type: integer
+        responders_deployed:
+          type: integer
+      required:
+        - total_incidents
+        - active_incidents
+        - critical_incidents
+        - resolved_incidents
+        - affected_regions
+        - responders_deployed
+    CategoryCount:
+      type: object
+      properties:
+        category:
+          type: string
+        count:
+          type: integer
+      required:
+        - category
+        - count
+    SeverityCount:
+      type: object
+      properties:
+        severity:
+          type: string
+        count:
+          type: integer
+      required:
+        - severity
+        - count
+        
