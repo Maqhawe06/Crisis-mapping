@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const pool = require('../database/db');
+const { PUBLIC_INCIDENT_COLUMNS, getPublicIncidentColumns } = require('../database/incidentProjection');
 const { body, validationResult } = require('express-validator');
 const multer = require('multer');
 const fs = require('fs');
@@ -40,8 +41,6 @@ function redactForPublic(incident) {
     reported_by: incident.reporter_type === 'emergency' || incident.reporter_type === 'government'
       ? (incident.reporter_organization || 'Official Agency')
       : 'Redacted (Do No Harm)',
-    reporter_contact: null,
-    reporter_email: null,
     latitude: sensitive && Number.isFinite(lat) ? Number((Math.round(lat * 200) / 200).toFixed(4)) : lat,
     longitude: sensitive && Number.isFinite(lng) ? Number((Math.round(lng * 200) / 200).toFixed(4)) : lng,
     privacy_redacted: true,
@@ -201,7 +200,7 @@ router.get('/coordination/3w', async (req, res) => {
     `);
 
     const gapsRes = await pool.query(`
-      SELECT i.*
+      SELECT ${getPublicIncidentColumns('i')}
       FROM incidents i
       LEFT JOIN responses r ON r.incident_id = i.id
       WHERE i.status != 'resolved' AND r.id IS NULL
@@ -250,7 +249,7 @@ router.get('/coordination/3w', async (req, res) => {
 // GET HXL-Tagged Humanitarian CSV Export (UN OCHA / HDX compatible)
 router.get('/export/hxl', async (req, res) => {
   try {
-    const result = await pool.query('SELECT * FROM incidents ORDER BY created_at DESC');
+    const result = await pool.query(`SELECT ${PUBLIC_INCIDENT_COLUMNS} FROM incidents ORDER BY created_at DESC`);
     const publicMode = isPublicView(req);
     const rows = publicMode ? result.rows.map(redactForPublic) : result.rows;
 
@@ -291,7 +290,7 @@ router.get('/export/hxl', async (req, res) => {
 router.get('/export/sitrep', async (req, res) => {
   try {
     const [incidentsRes, responsesRes] = await Promise.all([
-      pool.query('SELECT * FROM incidents ORDER BY created_at DESC'),
+      pool.query(`SELECT ${PUBLIC_INCIDENT_COLUMNS} FROM incidents ORDER BY created_at DESC`),
       pool.query(`
         SELECT r.*, i.location_name, i.title as incident_title
         FROM responses r
@@ -409,7 +408,7 @@ router.get('/export/sitrep', async (req, res) => {
 router.get('/', async (req, res) => {
   try {
     const { category, severity, status, limit = 50, offset = 0 } = req.query;
-    let query = 'SELECT * FROM incidents WHERE 1=1';
+    let query = `SELECT ${PUBLIC_INCIDENT_COLUMNS} FROM incidents WHERE 1=1`;
     const params = [];
 
     if (category) {
@@ -440,7 +439,7 @@ router.get('/', async (req, res) => {
 router.get('/:id', async (req, res) => {
   try {
     const { id } = req.params;
-    const incident = await pool.query('SELECT * FROM incidents WHERE id = $1', [id]);
+    const incident = await pool.query(`SELECT ${PUBLIC_INCIDENT_COLUMNS} FROM incidents WHERE id = $1`, [id]);
     const responses = await pool.query('SELECT * FROM responses WHERE incident_id = $1', [id]);
     const activity = await pool.query('SELECT * FROM activity_log WHERE incident_id = $1 ORDER BY created_at DESC', [id]);
 
@@ -490,7 +489,7 @@ router.post('/', upload.single('photo'), validateIncident, async (req, res) => {
       `INSERT INTO incidents 
        (title, description, category, severity, latitude, longitude, location_name, reported_by, reporter_type, reporter_organization, reporter_contact, reporter_email, photo_url, affected_people, affected_women, affected_children, affected_elderly, affected_disabilities, estimated_damage, source_channel)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
-       RETURNING *`,
+       RETURNING ${PUBLIC_INCIDENT_COLUMNS}`,
       [
         title, description, category, severity, latitude, longitude, location_name,
         reported_by, reporter_type || 'individual', reporter_organization, reporter_contact, reporter_email,
@@ -540,7 +539,7 @@ router.patch('/:id', validateIncident, async (req, res) => {
            affected_people = COALESCE($14, affected_people),
            estimated_damage = COALESCE($15, estimated_damage)
        WHERE id = $16
-       RETURNING *`,
+       RETURNING ${PUBLIC_INCIDENT_COLUMNS}`,
       [title, description, category, severity, status, latitude, longitude, location_name, reported_by, reporter_type, reporter_organization, reporter_contact, reporter_email, affected_people, estimated_damage, id]
     );
 
@@ -590,7 +589,7 @@ router.patch('/:id/status', async (req, res) => {
     }
 
     const result = await pool.query(
-      `UPDATE incidents SET status = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2 RETURNING *`,
+      `UPDATE incidents SET status = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2 RETURNING ${PUBLIC_INCIDENT_COLUMNS}`,
       [status, id]
     );
     if (result.rows.length === 0) {
@@ -694,7 +693,7 @@ router.get('/map/nearby', async (req, res) => {
     const { latitude, longitude, radius_km = 10 } = req.query;
 
     const result = await pool.query(
-      `SELECT *, 
+      `SELECT ${PUBLIC_INCIDENT_COLUMNS}, 
        (3959 * acos(cos(radians($1)) * cos(radians(latitude)) * 
         cos(radians(longitude) - radians($2)) + 
         sin(radians($1)) * sin(radians(latitude)))) AS distance
@@ -717,7 +716,7 @@ router.get('/export/excel', async (req, res) => {
   try {
     const { category, severity, status, start_date, end_date } = req.query;
 
-    let query = 'SELECT * FROM incidents WHERE 1=1';
+    let query = `SELECT ${PUBLIC_INCIDENT_COLUMNS} FROM incidents WHERE 1=1`;
     const params = [];
 
     if (category) {
@@ -763,8 +762,6 @@ router.get('/export/excel', async (req, res) => {
       { header: 'Reported By', key: 'reported_by', width: 20 },
       { header: 'Reporter Type', key: 'reporter_type', width: 15 },
       { header: 'Organization', key: 'reporter_organization', width: 25 },
-      { header: 'Contact', key: 'reporter_contact', width: 15 },
-      { header: 'Email', key: 'reporter_email', width: 25 },
       { header: 'Affected People', key: 'affected_people', width: 15 },
       { header: 'Estimated Damage', key: 'estimated_damage', width: 20 },
       { header: 'Created At', key: 'created_at', width: 20 },
@@ -786,8 +783,6 @@ router.get('/export/excel', async (req, res) => {
         reported_by: incident.reported_by,
         reporter_type: incident.reporter_type,
         reporter_organization: incident.reporter_organization,
-        reporter_contact: incident.reporter_contact,
-        reporter_email: incident.reporter_email,
         affected_people: incident.affected_people,
         estimated_damage: incident.estimated_damage,
         created_at: incident.created_at,
@@ -819,7 +814,7 @@ router.get('/export/pdf', async (req, res) => {
   try {
     const { category, severity, status, start_date, end_date } = req.query;
 
-    let query = 'SELECT * FROM incidents WHERE 1=1';
+    let query = `SELECT ${PUBLIC_INCIDENT_COLUMNS} FROM incidents WHERE 1=1`;
     const params = [];
 
     if (category) {
