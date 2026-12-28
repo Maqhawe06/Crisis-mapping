@@ -1,7 +1,17 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import './ReportIncident.css';
-import { FiMapPin, FiUser, FiPhone, FiMail, FiMessageSquare, FiWifiOff, FiWifi, FiRefreshCw, FiUsers } from 'react-icons/fi';
+import {
+  FiMapPin,
+  FiUser,
+  FiPhone,
+  FiMail,
+  FiMessageSquare,
+  FiWifiOff,
+  FiWifi,
+  FiRefreshCw,
+  FiUsers,
+} from 'react-icons/fi';
 import Map from './Map';
 import { reverseGeocode, formatAddress } from '../utils/geocoding';
 import { getOfflineQueue, enqueueOfflineReport, syncOfflineQueue } from '../utils/offlineQueue';
@@ -117,7 +127,9 @@ function ReportIncident({ onIncidentCreated }) {
       setParseNotice(
         `Auto-extracted: ${parsed.category.toUpperCase()} (${parsed.severity.toUpperCase()}) • ${parsed.location_name} • ${parsed.affected_people} affected.`
       );
-      trackOutcome('whatsapp_parsed', { metadata: { category: parsed.category, severity: parsed.severity } });
+      trackOutcome('whatsapp_parsed', {
+        metadata: { category: parsed.category, severity: parsed.severity },
+      });
     } catch (error) {
       console.error('Parse error:', error);
       setParseNotice('Could not reach parser API — you can still fill the form offline.');
@@ -161,7 +173,8 @@ function ReportIncident({ onIncidentCreated }) {
         const locationName = formatAddress(geocodeResult);
         setFormData((prev) => ({
           ...prev,
-          location_name: locationName || `Lat: ${latlng.lat.toFixed(4)}, Lng: ${latlng.lng.toFixed(4)}`,
+          location_name:
+            locationName || `Lat: ${latlng.lat.toFixed(4)}, Lng: ${latlng.lng.toFixed(4)}`,
         }));
       }
     } catch (error) {
@@ -184,9 +197,14 @@ function ReportIncident({ onIncidentCreated }) {
     if (effectivelyOffline) {
       enqueueOfflineReport(formData);
       setQueuedReports(getOfflineQueue());
-      trackOutcome('offline_queued', { durationMs: Date.now() - startedAt, metadata: { category: formData.category } });
+      trackOutcome('offline_queued', {
+        durationMs: Date.now() - startedAt,
+        metadata: { category: formData.category },
+      });
       setLoading(false);
-      setParseNotice('Saved to Offline Queue! It will auto-sync as soon as connectivity is restored.');
+      setParseNotice(
+        'Saved to Offline Queue! It will auto-sync as soon as connectivity is restored.'
+      );
       return;
     }
 
@@ -218,7 +236,9 @@ function ReportIncident({ onIncidentCreated }) {
       console.error('Network error — queuing offline:', error);
       enqueueOfflineReport(formData);
       setQueuedReports(getOfflineQueue());
-      setParseNotice('Network unreachable — report safely queued offline and will sync automatically.');
+      setParseNotice(
+        'Network unreachable — report safely queued offline and will sync automatically.'
+      );
     } finally {
       setLoading(false);
     }
@@ -248,8 +268,13 @@ function ReportIncident({ onIncidentCreated }) {
       {queuedReports.length > 0 && (
         <div className="offline-queue-banner">
           <div>
-            <strong>{queuedReports.length} Report{queuedReports.length > 1 ? 's' : ''} Queued Offline</strong>
-            <span className="queue-sub"> Stored locally on this device until network is restored.</span>
+            <strong>
+              {queuedReports.length} Report{queuedReports.length > 1 ? 's' : ''} Queued Offline
+            </strong>
+            <span className="queue-sub">
+              {' '}
+              Stored locally on this device until network is restored.
+            </span>
           </div>
           <button
             type="button"
@@ -266,8 +291,13 @@ function ReportIncident({ onIncidentCreated }) {
       <div className="whatsapp-ingest-card">
         <div className="ingest-header">
           <div>
-            <h3><FiMessageSquare /> WhatsApp / SMS Quick-Ingest ("Paste-to-Pin")</h3>
-            <p>Paste an unstructured field alert from WhatsApp or SMS to auto-extract category, severity, location, and SADD counts.</p>
+            <h3>
+              <FiMessageSquare /> WhatsApp / SMS Quick-Ingest ("Paste-to-Pin")
+            </h3>
+            <p>
+              Paste an unstructured field alert from WhatsApp or SMS to auto-extract category,
+              severity, location, and SADD counts.
+            </p>
           </div>
           <button
             type="button"
@@ -359,7 +389,9 @@ function ReportIncident({ onIncidentCreated }) {
         </div>
 
         <div className="location-section">
-          <h3><FiMapPin /> Location Coordinates</h3>
+          <h3>
+            <FiMapPin /> Location Coordinates
+          </h3>
           <div className="form-row">
             <div className="form-group">
               <label>Latitude *</label>
@@ -409,7 +441,9 @@ function ReportIncident({ onIncidentCreated }) {
 
         {/* SADD Humanitarian Impact Section */}
         <div className="sadd-section">
-          <h3><FiUsers /> Affected Population & SADD Breakdown (UN / Donor Standard)</h3>
+          <h3>
+            <FiUsers /> Affected Population & SADD Breakdown (UN / Donor Standard)
+          </h3>
           <div className="form-row">
             <div className="form-group">
               <label>Total Affected</label>
@@ -475,11 +509,18 @@ function ReportIncident({ onIncidentCreated }) {
         </div>
 
         <div className="reporter-section">
-          <h3><FiUser /> Reporter Information</h3>
+          <h3>
+            <FiUser /> Reporter Information
+          </h3>
 
           <div className="form-group">
             <label>Reporter Type *</label>
-            <select name="reporter_type" value={formData.reporter_type} onChange={handleChange} required>
+            <select
+              name="reporter_type"
+              value={formData.reporter_type}
+              onChange={handleChange}
+              required
+            >
               <option value="individual">Individual Citizen</option>
               <option value="organization">Organization/NGO</option>
               <option value="emergency">Emergency Services</option>
@@ -501,7 +542,9 @@ function ReportIncident({ onIncidentCreated }) {
                 required
               />
             </div>
-            {(formData.reporter_type === 'organization' || formData.reporter_type === 'emergency' || formData.reporter_type === 'government') && (
+            {(formData.reporter_type === 'organization' ||
+              formData.reporter_type === 'emergency' ||
+              formData.reporter_type === 'government') && (
               <div className="form-group">
                 <label>Organization</label>
                 <input
@@ -517,7 +560,9 @@ function ReportIncident({ onIncidentCreated }) {
 
           <div className="form-row">
             <div className="form-group">
-              <label><FiPhone /> Contact Number</label>
+              <label>
+                <FiPhone /> Contact Number
+              </label>
               <input
                 type="tel"
                 name="reporter_contact"
@@ -527,7 +572,9 @@ function ReportIncident({ onIncidentCreated }) {
               />
             </div>
             <div className="form-group">
-              <label><FiMail /> Email</label>
+              <label>
+                <FiMail /> Email
+              </label>
               <input
                 type="email"
                 name="reporter_email"

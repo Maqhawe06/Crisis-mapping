@@ -1,5 +1,13 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { FiDownload, FiFileText, FiFilter, FiSearch, FiEdit, FiTrash2, FiEye } from 'react-icons/fi';
+import {
+  FiDownload,
+  FiFileText,
+  FiFilter,
+  FiSearch,
+  FiEdit,
+  FiTrash2,
+  FiEye,
+} from 'react-icons/fi';
 import './IncidentsAdmin.css';
 
 function IncidentsAdmin() {
@@ -42,9 +50,9 @@ function IncidentsAdmin() {
 
   const handleFilterChange = (e) => {
     const { name, value } = e.target;
-    setFilters(prev => ({
+    setFilters((prev) => ({
       ...prev,
-      [name]: value
+      [name]: value,
     }));
   };
 
@@ -115,7 +123,7 @@ function IncidentsAdmin() {
       });
 
       if (response.ok) {
-        setIncidents(incidents.filter(incident => incident.id !== id));
+        setIncidents(incidents.filter((incident) => incident.id !== id));
       } else {
         setError('Failed to delete incident');
       }
@@ -146,7 +154,11 @@ function IncidentsAdmin() {
   };
 
   if (loading) {
-    return <div className="incidents-admin"><div className="loading">Loading incidents...</div></div>;
+    return (
+      <div className="incidents-admin">
+        <div className="loading">Loading incidents...</div>
+      </div>
+    );
   }
 
   return (
@@ -247,19 +259,19 @@ function IncidentsAdmin() {
         <div className="stat-card">
           <h3>Critical</h3>
           <span className="stat-number critical">
-            {incidents.filter(i => i.severity === 'critical').length}
+            {incidents.filter((i) => i.severity === 'critical').length}
           </span>
         </div>
         <div className="stat-card">
           <h3>Active</h3>
           <span className="stat-number active">
-            {incidents.filter(i => i.status !== 'resolved').length}
+            {incidents.filter((i) => i.status !== 'resolved').length}
           </span>
         </div>
         <div className="stat-card">
           <h3>Resolved</h3>
           <span className="stat-number resolved">
-            {incidents.filter(i => i.status === 'resolved').length}
+            {incidents.filter((i) => i.status === 'resolved').length}
           </span>
         </div>
       </div>

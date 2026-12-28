@@ -60,9 +60,14 @@ function App() {
             <Route path="/map" element={<Map incidents={incidents} />} />
             <Route
               path="/coordination"
-              element={<CoordinationHub incidents={incidents} role={role} onRefresh={fetchIncidents} />}
+              element={
+                <CoordinationHub incidents={incidents} role={role} onRefresh={fetchIncidents} />
+              }
             />
-            <Route path="/incidents" element={<IncidentsList incidents={incidents} onRefresh={fetchIncidents} />} />
+            <Route
+              path="/incidents"
+              element={<IncidentsList incidents={incidents} onRefresh={fetchIncidents} />}
+            />
             <Route path="/incidents/:id" element={<IncidentDetail role={role} />} />
             <Route path="/report" element={<ReportIncident onIncidentCreated={fetchIncidents} />} />
             <Route path="/admin/contacts" element={<ContactsAdmin />} />

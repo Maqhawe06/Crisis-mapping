@@ -6,8 +6,8 @@ const pool = require('../database/db');
 router.get('/', async (req, res) => {
   try {
     // Check database connection with simple query
-    const result = await pool.query('SELECT 1 as ok');
-    
+    await pool.query('SELECT 1 as ok');
+
     res.json({
       status: 'healthy',
       timestamp: new Date().toISOString(),

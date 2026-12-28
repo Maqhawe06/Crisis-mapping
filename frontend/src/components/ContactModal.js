@@ -6,7 +6,7 @@ function ContactModal({ isOpen, onClose, onSuccess }) {
   const [formData, setFormData] = useState({
     name: '',
     email: '',
-    subscription_type: 'newsletter'
+    subscription_type: 'newsletter',
   });
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
@@ -64,7 +64,9 @@ function ContactModal({ isOpen, onClose, onSuccess }) {
     <div className="modal-overlay" onClick={onClose}>
       <div className="modal-content" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
-          <h2><FiMail /> Stay Informed</h2>
+          <h2>
+            <FiMail /> Stay Informed
+          </h2>
           <button className="close-button" onClick={onClose}>
             <FiX />
           </button>
@@ -80,12 +82,15 @@ function ContactModal({ isOpen, onClose, onSuccess }) {
           ) : (
             <>
               <p className="modal-description">
-                Register to receive important updates about crisis situations, emergency alerts, and response efforts in your community.
+                Register to receive important updates about crisis situations, emergency alerts, and
+                response efforts in your community.
               </p>
 
               <form onSubmit={handleSubmit} className="contact-form">
                 <div className="form-group">
-                  <label><FiUser /> Full Name *</label>
+                  <label>
+                    <FiUser /> Full Name *
+                  </label>
                   <input
                     type="text"
                     name="name"
@@ -97,7 +102,9 @@ function ContactModal({ isOpen, onClose, onSuccess }) {
                 </div>
 
                 <div className="form-group">
-                  <label><FiMail /> Email Address *</label>
+                  <label>
+                    <FiMail /> Email Address *
+                  </label>
                   <input
                     type="email"
                     name="email"
@@ -110,7 +117,11 @@ function ContactModal({ isOpen, onClose, onSuccess }) {
 
                 <div className="form-group">
                   <label>Subscription Type</label>
-                  <select name="subscription_type" value={formData.subscription_type} onChange={handleChange}>
+                  <select
+                    name="subscription_type"
+                    value={formData.subscription_type}
+                    onChange={handleChange}
+                  >
                     <option value="newsletter">Newsletter Updates</option>
                     <option value="alerts">Emergency Alerts Only</option>
                     <option value="updates">Response Updates</option>

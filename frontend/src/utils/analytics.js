@@ -1,5 +1,8 @@
 // Privacy-safe product outcomes tracker (zero PII) for Stitch Loop & grant impact metrics
-export function trackOutcome(eventName, { route = window.location.pathname, durationMs = null, metadata = {} } = {}) {
+export function trackOutcome(
+  eventName,
+  { route = window.location.pathname, durationMs = null, metadata = {} } = {}
+) {
   try {
     const payload = JSON.stringify({
       event_name: eventName,

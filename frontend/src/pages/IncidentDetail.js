@@ -2,7 +2,15 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { MapContainer, TileLayer, Marker, Circle } from 'react-leaflet';
 import './IncidentDetail.css';
-import { FiArrowLeft, FiEdit2, FiTrash2, FiSend, FiCheckCircle, FiAlertCircle, FiUsers } from 'react-icons/fi';
+import {
+  FiArrowLeft,
+  FiEdit2,
+  FiTrash2,
+  FiSend,
+  FiCheckCircle,
+  FiAlertCircle,
+  FiUsers,
+} from 'react-icons/fi';
 
 const STATUS_STEPS = ['reported', 'verified', 'responding', 'resolved'];
 
@@ -147,10 +155,17 @@ function IncidentDetail({ role = 'eoc' }) {
         <div className="not-found-card">
           <FiAlertCircle className="not-found-icon" />
           <h1>Incident Not Found</h1>
-          <p>No crisis incident exists with ID <strong>#{id}</strong>. It may have been removed or the link is invalid.</p>
+          <p>
+            No crisis incident exists with ID <strong>#{id}</strong>. It may have been removed or
+            the link is invalid.
+          </p>
           <div className="not-found-actions">
-            <button className="btn-primary" onClick={() => navigate('/incidents')}>Browse All Incidents</button>
-            <button className="btn-secondary" onClick={() => navigate('/map')}>Open Crisis Map</button>
+            <button className="btn-primary" onClick={() => navigate('/incidents')}>
+              Browse All Incidents
+            </button>
+            <button className="btn-secondary" onClick={() => navigate('/map')}>
+              Open Crisis Map
+            </button>
           </div>
         </div>
       </div>
@@ -158,7 +173,8 @@ function IncidentDetail({ role = 'eoc' }) {
   }
 
   const currentStepIdx = STATUS_STEPS.indexOf(incident.status);
-  const hasCoords = Number.isFinite(Number(incident.latitude)) && Number.isFinite(Number(incident.longitude));
+  const hasCoords =
+    Number.isFinite(Number(incident.latitude)) && Number.isFinite(Number(incident.longitude));
 
   return (
     <div className="incident-detail">
@@ -229,7 +245,10 @@ function IncidentDetail({ role = 'eoc' }) {
           <div className="form-row">
             <div className="form-group">
               <label>Category</label>
-              <select value={formData.category || 'other'} onChange={(e) => setFormData({ ...formData, category: e.target.value })}>
+              <select
+                value={formData.category || 'other'}
+                onChange={(e) => setFormData({ ...formData, category: e.target.value })}
+              >
                 <option value="flood">Flood</option>
                 <option value="earthquake">Earthquake</option>
                 <option value="fire">Fire</option>
@@ -242,7 +261,10 @@ function IncidentDetail({ role = 'eoc' }) {
             </div>
             <div className="form-group">
               <label>Severity</label>
-              <select value={formData.severity || 'medium'} onChange={(e) => setFormData({ ...formData, severity: e.target.value })}>
+              <select
+                value={formData.severity || 'medium'}
+                onChange={(e) => setFormData({ ...formData, severity: e.target.value })}
+              >
                 <option value="low">Low</option>
                 <option value="medium">Medium</option>
                 <option value="high">High</option>
@@ -251,7 +273,10 @@ function IncidentDetail({ role = 'eoc' }) {
             </div>
             <div className="form-group">
               <label>Status</label>
-              <select value={formData.status || 'reported'} onChange={(e) => setFormData({ ...formData, status: e.target.value })}>
+              <select
+                value={formData.status || 'reported'}
+                onChange={(e) => setFormData({ ...formData, status: e.target.value })}
+              >
                 <option value="reported">Reported</option>
                 <option value="verified">Verified</option>
                 <option value="responding">Responding</option>
@@ -269,16 +294,30 @@ function IncidentDetail({ role = 'eoc' }) {
           <div className="form-row">
             <div className="form-group">
               <label>Latitude</label>
-              <input type="number" step="0.00001" value={formData.latitude ?? ''} onChange={(e) => setFormData({ ...formData, latitude: e.target.value })} />
+              <input
+                type="number"
+                step="0.00001"
+                value={formData.latitude ?? ''}
+                onChange={(e) => setFormData({ ...formData, latitude: e.target.value })}
+              />
             </div>
             <div className="form-group">
               <label>Longitude</label>
-              <input type="number" step="0.00001" value={formData.longitude ?? ''} onChange={(e) => setFormData({ ...formData, longitude: e.target.value })} />
+              <input
+                type="number"
+                step="0.00001"
+                value={formData.longitude ?? ''}
+                onChange={(e) => setFormData({ ...formData, longitude: e.target.value })}
+              />
             </div>
           </div>
           <div className="form-row">
-            <button className="btn-primary" onClick={handleSave}>Save Changes</button>
-            <button className="btn-secondary" onClick={() => setIsEditing(false)}>Cancel</button>
+            <button className="btn-primary" onClick={handleSave}>
+              Save Changes
+            </button>
+            <button className="btn-secondary" onClick={() => setIsEditing(false)}>
+              Cancel
+            </button>
           </div>
         </div>
       ) : (
@@ -310,14 +349,22 @@ function IncidentDetail({ role = 'eoc' }) {
               <h3>Situation Report</h3>
               <p>{incident.description || 'No detailed description provided.'}</p>
               {incident.reporter_contact && (
-                <p className="contact-line"><strong>Contact:</strong> {incident.reporter_contact} {incident.reporter_email ? `• ${incident.reporter_email}` : ''}</p>
+                <p className="contact-line">
+                  <strong>Contact:</strong> {incident.reporter_contact}{' '}
+                  {incident.reporter_email ? `• ${incident.reporter_email}` : ''}
+                </p>
               )}
             </div>
 
             <div className="location-section">
               <h3>Location & Coordinates</h3>
-              <p><strong>Site:</strong> {incident.location_name}</p>
-              <p><strong>Coordinates:</strong> {Number(incident.latitude).toFixed(5)}, {Number(incident.longitude).toFixed(5)}</p>
+              <p>
+                <strong>Site:</strong> {incident.location_name}
+              </p>
+              <p>
+                <strong>Coordinates:</strong> {Number(incident.latitude).toFixed(5)},{' '}
+                {Number(incident.longitude).toFixed(5)}
+              </p>
               {hasCoords && (
                 <div className="mini-map-box">
                   <MapContainer
@@ -352,7 +399,10 @@ function IncidentDetail({ role = 'eoc' }) {
           {/* Responder Dispatch Panel */}
           <div className="dispatch-section">
             <div className="dispatch-header">
-              <h3><FiUsers /> Deployed Responder Units ({incident.responses ? incident.responses.length : 0})</h3>
+              <h3>
+                <FiUsers /> Deployed Responder Units (
+                {incident.responses ? incident.responses.length : 0})
+              </h3>
             </div>
 
             {incident.responses && incident.responses.length > 0 && (
@@ -364,7 +414,9 @@ function IncidentDetail({ role = 'eoc' }) {
                       <span className="response-type-tag">{resp.response_type}</span>
                     </div>
                     {resp.resources_deployed && (
-                      <p className="response-meta"><strong>Resources:</strong> {resp.resources_deployed}</p>
+                      <p className="response-meta">
+                        <strong>Resources:</strong> {resp.resources_deployed}
+                      </p>
                     )}
                     {resp.notes && <p className="response-notes">{resp.notes}</p>}
                   </div>
@@ -381,14 +433,18 @@ function IncidentDetail({ role = 'eoc' }) {
                     required
                     placeholder="e.g., Bulawayo Fire Tender #4"
                     value={dispatchForm.responder_name}
-                    onChange={(e) => setDispatchForm({ ...dispatchForm, responder_name: e.target.value })}
+                    onChange={(e) =>
+                      setDispatchForm({ ...dispatchForm, responder_name: e.target.value })
+                    }
                   />
                 </div>
                 <div className="form-group">
                   <label>Response Type</label>
                   <select
                     value={dispatchForm.response_type}
-                    onChange={(e) => setDispatchForm({ ...dispatchForm, response_type: e.target.value })}
+                    onChange={(e) =>
+                      setDispatchForm({ ...dispatchForm, response_type: e.target.value })
+                    }
                   >
                     <option value="Search & Rescue">Search & Rescue</option>
                     <option value="Medical & Triage">Medical & Triage</option>
@@ -405,7 +461,9 @@ function IncidentDetail({ role = 'eoc' }) {
                     min="1"
                     max="200"
                     value={dispatchForm.team_size}
-                    onChange={(e) => setDispatchForm({ ...dispatchForm, team_size: e.target.value })}
+                    onChange={(e) =>
+                      setDispatchForm({ ...dispatchForm, team_size: e.target.value })
+                    }
                   />
                 </div>
               </div>
@@ -415,7 +473,9 @@ function IncidentDetail({ role = 'eoc' }) {
                   <input
                     placeholder="e.g., 1 ambulance, medical trauma kits"
                     value={dispatchForm.resources_deployed}
-                    onChange={(e) => setDispatchForm({ ...dispatchForm, resources_deployed: e.target.value })}
+                    onChange={(e) =>
+                      setDispatchForm({ ...dispatchForm, resources_deployed: e.target.value })
+                    }
                   />
                 </div>
                 <div className="form-group">

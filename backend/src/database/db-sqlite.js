@@ -20,7 +20,8 @@ db.run('PRAGMA foreign_keys = ON');
 function initializeDatabase() {
   db.serialize(() => {
     // Create incidents table
-    db.run(`
+    db.run(
+      `
       CREATE TABLE IF NOT EXISTS incidents (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         title VARCHAR(255) NOT NULL,
@@ -43,10 +44,12 @@ function initializeDatabase() {
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
         updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
       )
-    `, (err) => {
-      if (err) console.error('Error creating incidents table:', err);
-      else console.log('✅ Incidents table ready');
-    });
+    `,
+      (err) => {
+        if (err) console.error('Error creating incidents table:', err);
+        else console.log('✅ Incidents table ready');
+      }
+    );
 
     // Ensure newer columns exist on pre-existing SQLite databases
     const requiredIncidentCols = [
@@ -74,7 +77,8 @@ function initializeDatabase() {
     });
 
     // Create responses table
-    db.run(`
+    db.run(
+      `
       CREATE TABLE IF NOT EXISTS responses (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         incident_id INTEGER NOT NULL,
@@ -87,13 +91,16 @@ function initializeDatabase() {
         updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
         FOREIGN KEY(incident_id) REFERENCES incidents(id) ON DELETE CASCADE
       )
-    `, (err) => {
-      if (err) console.error('Error creating responses table:', err);
-      else console.log('✅ Responses table ready');
-    });
+    `,
+      (err) => {
+        if (err) console.error('Error creating responses table:', err);
+        else console.log('✅ Responses table ready');
+      }
+    );
 
     // Create activity log table
-    db.run(`
+    db.run(
+      `
       CREATE TABLE IF NOT EXISTS activity_log (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         incident_id INTEGER,
@@ -102,13 +109,16 @@ function initializeDatabase() {
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
         FOREIGN KEY(incident_id) REFERENCES incidents(id) ON DELETE SET NULL
       )
-    `, (err) => {
-      if (err) console.error('Error creating activity_log table:', err);
-      else console.log('✅ Activity log table ready');
-    });
+    `,
+      (err) => {
+        if (err) console.error('Error creating activity_log table:', err);
+        else console.log('✅ Activity log table ready');
+      }
+    );
 
     // Create contacts table for newsletter/contact registration
-    db.run(`
+    db.run(
+      `
       CREATE TABLE IF NOT EXISTS contacts (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         name VARCHAR(255) NOT NULL,
@@ -118,13 +128,16 @@ function initializeDatabase() {
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
         updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
       )
-    `, (err) => {
-      if (err) console.error('Error creating contacts table:', err);
-      else console.log('✅ Contacts table ready');
-    });
+    `,
+      (err) => {
+        if (err) console.error('Error creating contacts table:', err);
+        else console.log('✅ Contacts table ready');
+      }
+    );
 
     // Create privacy-safe product outcomes telemetry table (for Stitch Loop & grant metrics)
-    db.run(`
+    db.run(
+      `
       CREATE TABLE IF NOT EXISTS telemetry_events (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         event_name VARCHAR(100) NOT NULL,
@@ -133,10 +146,12 @@ function initializeDatabase() {
         metadata TEXT,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
       )
-    `, (err) => {
-      if (err) console.error('Error creating telemetry_events table:', err);
-      else console.log('✅ Telemetry table ready');
-    });
+    `,
+      (err) => {
+        if (err) console.error('Error creating telemetry_events table:', err);
+        else console.log('✅ Telemetry table ready');
+      }
+    );
   });
 }
 
@@ -201,7 +216,7 @@ const pool = {
     const normalized = normalizeSqlAndParams(sql, params);
 
     if (callback) {
-      db.run(normalized.sql, normalized.params, function(err) {
+      db.run(normalized.sql, normalized.params, function (err) {
         if (err) {
           callback(err);
         } else {
@@ -210,7 +225,7 @@ const pool = {
       });
     } else {
       return new Promise((resolve, reject) => {
-        db.run(normalized.sql, normalized.params, function(err) {
+        db.run(normalized.sql, normalized.params, function (err) {
           if (err) {
             reject(err);
           } else {
@@ -223,7 +238,7 @@ const pool = {
 
   close: (callback) => {
     db.close(callback);
-  }
+  },
 };
 
 module.exports = pool;

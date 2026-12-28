@@ -58,7 +58,7 @@ function ContactsAdmin() {
       });
 
       if (response.ok) {
-        setContacts(contacts.filter(contact => contact.id !== id));
+        setContacts(contacts.filter((contact) => contact.id !== id));
       } else {
         setError('Failed to delete contact');
       }
@@ -69,13 +69,19 @@ function ContactsAdmin() {
   };
 
   if (loading) {
-    return <div className="contacts-admin"><div className="loading">Loading contacts...</div></div>;
+    return (
+      <div className="contacts-admin">
+        <div className="loading">Loading contacts...</div>
+      </div>
+    );
   }
 
   return (
     <div className="contacts-admin">
       <div className="admin-header">
-        <h1><FiMail /> Contact Management</h1>
+        <h1>
+          <FiMail /> Contact Management
+        </h1>
         <div className="admin-actions">
           <button onClick={handleExportExcel} className="btn-export">
             <FiDownload /> Export to Excel
@@ -96,13 +102,13 @@ function ContactsAdmin() {
         <div className="stat-card">
           <h3>Newsletter Subscribers</h3>
           <span className="stat-number">
-            {contacts.filter(c => c.subscription_type === 'newsletter').length}
+            {contacts.filter((c) => c.subscription_type === 'newsletter').length}
           </span>
         </div>
         <div className="stat-card">
           <h3>Emergency Alerts</h3>
           <span className="stat-number">
-            {contacts.filter(c => c.subscription_type === 'alerts').length}
+            {contacts.filter((c) => c.subscription_type === 'alerts').length}
           </span>
         </div>
       </div>
@@ -138,9 +144,7 @@ function ContactsAdmin() {
                     {contact.subscription_type}
                   </span>
                 </td>
-                <td>
-                  {new Date(contact.created_at).toLocaleDateString()}
-                </td>
+                <td>{new Date(contact.created_at).toLocaleDateString()}</td>
                 <td>
                   <button
                     onClick={() => handleDeleteContact(contact.id)}

@@ -44,7 +44,8 @@ function IncidentsList({ incidents, onRefresh }) {
       (filters.category === '' || incident.category === filters.category) &&
       (filters.severity === '' || incident.severity === filters.severity) &&
       (filters.status === '' || incident.status === filters.status) &&
-      (searchTerm === '' || incident.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      (searchTerm === '' ||
+        incident.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
         incident.location_name.toLowerCase().includes(searchTerm.toLowerCase()))
     );
   });
@@ -53,7 +54,9 @@ function IncidentsList({ incidents, onRefresh }) {
     <div className="incidents-list">
       <div className="header">
         <h1>Crisis Incidents</h1>
-        <button className="btn-primary" onClick={() => navigate('/report')}>+ Report New</button>
+        <button className="btn-primary" onClick={() => navigate('/report')}>
+          + Report New
+        </button>
       </div>
 
       {/* Filters */}
@@ -65,7 +68,10 @@ function IncidentsList({ incidents, onRefresh }) {
           onChange={(e) => setSearchTerm(e.target.value)}
           className="search-input"
         />
-        <select value={filters.category} onChange={(e) => setFilters({ ...filters, category: e.target.value })}>
+        <select
+          value={filters.category}
+          onChange={(e) => setFilters({ ...filters, category: e.target.value })}
+        >
           <option value="">All Categories</option>
           <option value="flood">Flood</option>
           <option value="earthquake">Earthquake</option>
@@ -76,14 +82,20 @@ function IncidentsList({ incidents, onRefresh }) {
           <option value="infrastructure">Infrastructure</option>
           <option value="other">Other</option>
         </select>
-        <select value={filters.severity} onChange={(e) => setFilters({ ...filters, severity: e.target.value })}>
+        <select
+          value={filters.severity}
+          onChange={(e) => setFilters({ ...filters, severity: e.target.value })}
+        >
           <option value="">All Severity Levels</option>
           <option value="low">Low</option>
           <option value="medium">Medium</option>
           <option value="high">High</option>
           <option value="critical">Critical</option>
         </select>
-        <select value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value })}>
+        <select
+          value={filters.status}
+          onChange={(e) => setFilters({ ...filters, status: e.target.value })}
+        >
           <option value="">All Status</option>
           <option value="reported">Reported</option>
           <option value="verified">Verified</option>
@@ -112,23 +124,44 @@ function IncidentsList({ incidents, onRefresh }) {
               <tr key={incident.id} className={`severity-${incident.severity}`}>
                 <td className="title">{incident.title}</td>
                 <td>{incident.location_name}</td>
-                <td><span className="badge category">{incident.category}</span></td>
                 <td>
-                  <span className="badge severity" style={{ background: getSeverityColor(incident.severity) }}>
+                  <span className="badge category">{incident.category}</span>
+                </td>
+                <td>
+                  <span
+                    className="badge severity"
+                    style={{ background: getSeverityColor(incident.severity) }}
+                  >
                     {incident.severity}
                   </span>
                 </td>
-                <td><span className={`badge status status-${getStatusBadge(incident.status)}`}>{incident.status}</span></td>
+                <td>
+                  <span className={`badge status status-${getStatusBadge(incident.status)}`}>
+                    {incident.status}
+                  </span>
+                </td>
                 <td>{incident.reported_by}</td>
                 <td>{new Date(incident.created_at).toLocaleDateString()}</td>
                 <td className="actions">
-                  <button onClick={() => navigate(`/incidents/${incident.id}`)} className="btn-icon" title="View">
+                  <button
+                    onClick={() => navigate(`/incidents/${incident.id}`)}
+                    className="btn-icon"
+                    title="View"
+                  >
                     <FiEye />
                   </button>
-                  <button onClick={() => navigate(`/incidents/${incident.id}`)} className="btn-icon" title="Edit">
+                  <button
+                    onClick={() => navigate(`/incidents/${incident.id}`)}
+                    className="btn-icon"
+                    title="Edit"
+                  >
                     <FiEdit2 />
                   </button>
-                  <button onClick={() => handleDelete(incident.id)} className="btn-icon delete" title="Delete">
+                  <button
+                    onClick={() => handleDelete(incident.id)}
+                    className="btn-icon delete"
+                    title="Delete"
+                  >
                     <FiTrash2 />
                   </button>
                 </td>

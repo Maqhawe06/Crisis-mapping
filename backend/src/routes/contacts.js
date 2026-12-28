@@ -36,7 +36,7 @@ router.post('/', validateContact, async (req, res) => {
 
     res.status(201).json({
       message: 'Contact registered successfully',
-      contact: result.rows[0]
+      contact: result.rows[0],
     });
   } catch (err) {
     console.error('Error creating contact:', err);
@@ -73,7 +73,7 @@ router.get('/export', async (req, res) => {
       { header: 'Name', key: 'name', width: 30 },
       { header: 'Email', key: 'email', width: 40 },
       { header: 'Subscription Type', key: 'subscription_type', width: 20 },
-      { header: 'Registration Date', key: 'created_at', width: 20 }
+      { header: 'Registration Date', key: 'created_at', width: 20 },
     ];
 
     // Style headers
@@ -81,27 +81,32 @@ router.get('/export', async (req, res) => {
     worksheet.getRow(1).fill = {
       type: 'pattern',
       pattern: 'solid',
-      fgColor: { argb: 'FFE6E6FA' }
+      fgColor: { argb: 'FFE6E6FA' },
     };
 
     // Add data
-    result.rows.forEach(contact => {
+    result.rows.forEach((contact) => {
       worksheet.addRow({
         name: contact.name,
         email: contact.email,
         subscription_type: contact.subscription_type,
-        created_at: new Date(contact.created_at).toLocaleDateString()
+        created_at: new Date(contact.created_at).toLocaleDateString(),
       });
     });
 
     // Set response headers
-    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    res.setHeader('Content-Disposition', `attachment; filename=crisis_mapping_contacts_${new Date().toISOString().split('T')[0]}.xlsx`);
+    res.setHeader(
+      'Content-Type',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    );
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename=crisis_mapping_contacts_${new Date().toISOString().split('T')[0]}.xlsx`
+    );
 
     // Write to response
     await workbook.xlsx.write(res);
     res.end();
-
   } catch (err) {
     console.error('Error exporting contacts:', err);
     res.status(500).json({ error: 'Failed to export contacts' });

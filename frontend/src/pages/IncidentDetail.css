@@ -119,15 +119,33 @@
   color: white;
 }
 
-.pill.sev-critical { background: #c0392b; }
-.pill.sev-high { background: #e67e22; }
-.pill.sev-medium { background: #d4ac0d; }
-.pill.sev-low { background: #27ae60; }
-.pill.status-reported { background: #7f8c8d; }
-.pill.status-verified { background: #2980b9; }
-.pill.status-responding { background: #d35400; }
-.pill.status-resolved { background: #27ae60; }
-.pill.cat { background: #34495e; }
+.pill.sev-critical {
+  background: #c0392b;
+}
+.pill.sev-high {
+  background: #e67e22;
+}
+.pill.sev-medium {
+  background: #d4ac0d;
+}
+.pill.sev-low {
+  background: #27ae60;
+}
+.pill.status-reported {
+  background: #7f8c8d;
+}
+.pill.status-verified {
+  background: #2980b9;
+}
+.pill.status-responding {
+  background: #d35400;
+}
+.pill.status-resolved {
+  background: #27ae60;
+}
+.pill.cat {
+  background: #34495e;
+}
 
 .detail-header h1 {
   color: #2c3e50;
