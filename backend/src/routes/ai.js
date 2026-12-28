@@ -10,8 +10,15 @@ const LANG_NAMES = {
 };
 
 function looksLikeIncidentReport(text) {
-  const lower = text.toLowerCase();
-  return /(flood|fire|cholera|bridge|stranded|trapped|collapsed|burst|outage|urgent|sos|emergency|impophoma|umlilo|ibholoho|phuthuma|bavalelwe|zivalelwe|sidinga|mvura|moto|pombi|chimbi|njodzi|yaputsa|kolera)/.test(
+  const trimmed = text.trim();
+  const lower = trimmed.toLowerCase();
+  if (
+    trimmed.endsWith('?') ||
+    /^(what|where|which|how|are there|yiziphi|kuphi|kukhona|ndedzipi|kupi|pane)\b/.test(lower)
+  ) {
+    return false;
+  }
+  return /\b(flood|fire|cholera|bridge|stranded|trapped|collapsed|burst|outage|urgent|sos|emergency|impophoma|umlilo|ibholoho|phuthuma|bavalelwe|zivalelwe|sidinga|mvura|moto|pombi|chimbi|njodzi|yaputsa|kolera)\b/.test(
     lower
   );
 }
