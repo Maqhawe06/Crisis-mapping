@@ -7,6 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const ExcelJS = require('exceljs');
 const PDFDocument = require('pdfkit');
+const { parseFieldMessage } = require('../utils/openrouterParser');
 
 // Setup multer for file uploads
 const upload = multer({ dest: path.join(__dirname, '../../uploads/') });
@@ -48,128 +49,20 @@ function redactForPublic(incident) {
   };
 }
 
-// Known local gazetteer for instant WhatsApp/SMS geolocation
-const KNOWN_LOCATIONS = [
-  { key: 'khami', name: 'Khami / Pumula South, Bulawayo', lat: -20.1492, lng: 28.4981 },
-  { key: 'pumula', name: 'Pumula, Bulawayo', lat: -20.1550, lng: 28.4900 },
-  { key: 'cowdray', name: 'Cowdray Park, Bulawayo', lat: -20.0885, lng: 28.5162 },
-  { key: 'luveve', name: 'Luveve, Bulawayo', lat: -20.1114, lng: 28.5256 },
-  { key: 'nkulumane', name: 'Nkulumane, Bulawayo', lat: -20.1865, lng: 28.5290 },
-  { key: 'nketa', name: 'Nketa, Bulawayo', lat: -20.2010, lng: 28.5410 },
-  { key: 'makokoba', name: 'Makokoba, Bulawayo', lat: -20.1620, lng: 28.5540 },
-  { key: 'mpilo', name: 'Mpilo / Mzilikazi, Bulawayo', lat: -20.1355, lng: 28.5678 },
-  { key: 'mzilikazi', name: 'Mzilikazi, Bulawayo', lat: -20.1420, lng: 28.5620 },
-  { key: 'matobo', name: 'Matobo Hills, Matabeleland South', lat: -20.4310, lng: 28.5120 },
-  { key: 'umguza', name: 'Umguza Crossing, Victoria Falls Rd', lat: -20.0680, lng: 28.5910 },
-  { key: 'hillside', name: 'Hillside, Bulawayo', lat: -20.1940, lng: 28.6095 },
-  { key: 'belmont', name: 'Belmont Industrial, Bulawayo', lat: -20.1725, lng: 28.5742 },
-  { key: 'egodini', name: 'Egodini / CBD, Bulawayo', lat: -20.1538, lng: 28.5835 },
-  { key: 'cbd', name: 'Bulawayo CBD', lat: -20.1500, lng: 28.5833 },
-  { key: 'kumalo', name: 'Suburbs / Kumalo, Bulawayo', lat: -20.1450, lng: 28.6040 },
-  { key: 'entumbane', name: 'Entumbane, Bulawayo', lat: -20.1280, lng: 28.5450 },
-  { key: 'emakhandeni', name: 'Emakhandeni, Bulawayo', lat: -20.1180, lng: 28.5140 },
-  { key: 'tsholotsho', name: 'Tsholotsho District', lat: -19.7700, lng: 27.7500 },
-  { key: 'gwanda', name: 'Gwanda, Matabeleland South', lat: -20.9333, lng: 29.0000 },
-  { key: 'lupane', name: 'Lupane, Matabeleland North', lat: -18.9315, lng: 27.8070 },
-  { key: 'harare', name: 'Harare Metro', lat: -17.8252, lng: 31.0335 },
-];
-
-// POST WhatsApp / SMS free-text message parser
-router.post('/parse-message', (req, res) => {
-  const { message = '' } = req.body;
+// POST WhatsApp / SMS free-text message parser (OpenRouter AI + Offline Multilingual Fallback)
+router.post('/parse-message', async (req, res) => {
+  const { message = '' } = req.body || {};
   const text = String(message).trim();
   if (!text) {
     return res.status(400).json({ error: 'Message text is required' });
   }
 
-  const lower = text.toLowerCase();
-
-  // 1. Category detection
-  let category = 'other';
-  if (/(flood|water rising|submerged|river|bridge washed|overflow|rain|cyclone|storm)/.test(lower)) category = 'flood';
-  else if (/(fire|wildfire|veld|burning|flames|smoke|blaze)/.test(lower)) category = 'fire';
-  else if (/(cholera|diarrhea|outbreak|clinic|vaccine|malaria|disease|epidemic|medical|health)/.test(lower)) category = 'disease';
-  else if (/(pipe|water main|power|transformer|blackout|culvert|road|sinkhole|substation|outage)/.test(lower)) category = 'infrastructure';
-  else if (/(displaced|shelter|homeless|roof|evacuat|tents|blankets|tarpaulin)/.test(lower)) category = 'displacement';
-  else if (/(tremor|earthquake|quake|seismic)/.test(lower)) category = 'earthquake';
-  else if (/(clash|riot|conflict|violence|armed|dispute|crowd)/.test(lower)) category = 'conflict';
-
-  // 2. Severity detection
-  let severity = 'medium';
-  if (/(urgent|critical|sos|emergency|life.?threatening|trapped|stranded|collapsed|fatal|death|severe|immediately)/.test(lower)) severity = 'critical';
-  else if (/(major|heavy|serious|high|hundreds|burst|outbreak|evacuat|need)/.test(lower)) severity = 'high';
-  else if (/(minor|small|contained|resolved|low)/.test(lower)) severity = 'low';
-
-  // 3. Coordinates extraction or local gazetteer match
-  let latitude = -20.1500;
-  let longitude = 28.5833;
-  let location_name = 'Bulawayo (Unpinned - Verify on Map)';
-  let locationMatched = false;
-
-  const coordMatch = text.match(/(-?\d{1,2}\.\d{3,})\s*[,\s]\s*(-?\d{1,3}\.\d{3,})/);
-  if (coordMatch) {
-    latitude = parseFloat(coordMatch[1]);
-    longitude = parseFloat(coordMatch[2]);
-    location_name = `GPS (${latitude.toFixed(4)}, ${longitude.toFixed(4)})`;
-    locationMatched = true;
+  try {
+    const parsed = await parseFieldMessage(text);
+    res.json(parsed);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
   }
-
-  for (const loc of KNOWN_LOCATIONS) {
-    if (lower.includes(loc.key)) {
-      if (!locationMatched) {
-        latitude = loc.lat;
-        longitude = loc.lng;
-      }
-      location_name = loc.name;
-      locationMatched = true;
-      break;
-    }
-  }
-
-  // 4. Affected people & SADD extraction
-  let affected_people = 0;
-  const peopleMatch = lower.match(/(\d[\d,]*)\s*(people|persons|residents|families|households|stranded|affected|villagers|commuters)/);
-  if (peopleMatch) {
-    const rawNum = parseInt(peopleMatch[1].replace(/,/g, ''), 10);
-    affected_people = /(families|households)/.test(peopleMatch[2]) ? rawNum * 4 : rawNum;
-  }
-
-  const childrenMatch = lower.match(/(\d+)\s*(children|kids|infants|pupils|students)/);
-  const womenMatch = lower.match(/(\d+)\s*(women|mothers|pregnant)/);
-  const elderlyMatch = lower.match(/(\d+)\s*(elderly|seniors|aged)/);
-  const pwdMatch = lower.match(/(\d+)\s*(disabled|disabilities|wheelchair|pwd)/);
-
-  const affected_children = childrenMatch ? parseInt(childrenMatch[1], 10) : 0;
-  const affected_women = womenMatch ? parseInt(womenMatch[1], 10) : 0;
-  const affected_elderly = elderlyMatch ? parseInt(elderlyMatch[1], 10) : 0;
-  const affected_disabilities = pwdMatch ? parseInt(pwdMatch[1], 10) : 0;
-
-  if (affected_people === 0) {
-    affected_people = affected_children + affected_women + affected_elderly + affected_disabilities;
-  }
-
-  // 5. Generate concise title
-  const firstSentence = text.split(/[.!\n]/)[0].trim();
-  const title = firstSentence.length > 72
-    ? `${firstSentence.slice(0, 69)}...`
-    : firstSentence || `${category.toUpperCase()} Alert at ${location_name}`;
-
-  res.json({
-    title,
-    description: text,
-    category,
-    severity,
-    latitude,
-    longitude,
-    location_name,
-    location_matched: locationMatched,
-    affected_people,
-    affected_women,
-    affected_children,
-    affected_elderly,
-    affected_disabilities,
-    source_channel: 'whatsapp',
-  });
 });
 
 // GET 3W Coordination Matrix (Who does What, Where) + Unserved Gaps
