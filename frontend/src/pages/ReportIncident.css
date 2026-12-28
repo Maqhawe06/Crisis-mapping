@@ -374,3 +374,49 @@
   align-items: center;
   gap: 8px;
 }
+
+.sample-wa-group {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.btn-sample-wa:hover {
+  background: #e8f8f0;
+}
+
+.parse-notice-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.parse-badges {
+  display: inline-flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.parse-pill {
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.parse-pill.lang {
+  background: #ebf5fb;
+  color: #1b4f72;
+}
+
+.parse-pill.ai {
+  background: #f4ecf7;
+  color: #6c3483;
+}
+
+.parse-pill.fallback {
+  background: #eafaf1;
+  color: #1e8449;
+}
