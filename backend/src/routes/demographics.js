@@ -161,10 +161,10 @@ async function fetchWorldBankLive() {
   const timer = setTimeout(() => controller.abort(), 7000);
   try {
     const [popRes, urbRes] = await Promise.all([
-      fetch('https://api.worldbank.org/v2/country/ZWE/indicator/SP.POP.TOTL?date=2014:2026&format=json', {
+      fetch('https://api.worldbank.org/v2/country/ZWE/indicator/SP.POP.TOTL?per_page=15&format=json', {
         signal: controller.signal,
       }),
-      fetch('https://api.worldbank.org/v2/country/ZWE/indicator/SP.URB.GROW?date=2018:2026&format=json', {
+      fetch('https://api.worldbank.org/v2/country/ZWE/indicator/SP.URB.GROW?per_page=10&format=json', {
         signal: controller.signal,
       }),
     ]);
