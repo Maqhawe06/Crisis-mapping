@@ -3,6 +3,7 @@ const router = express.Router();
 const pool = require('../database/db');
 const { body, validationResult } = require('express-validator');
 const ExcelJS = require('exceljs');
+const { requireAdmin } = require('../middleware/auth');
 
 // Validation middleware for contacts
 const validateContact = [
@@ -45,7 +46,7 @@ router.post('/', validateContact, async (req, res) => {
 });
 
 // GET all contacts (admin only)
-router.get('/', async (req, res) => {
+router.get('/', requireAdmin, async (req, res) => {
   try {
     const { limit = 100, offset = 0 } = req.query;
     const result = await pool.query(
@@ -58,8 +59,8 @@ router.get('/', async (req, res) => {
   }
 });
 
-// GET export contacts to Excel
-router.get('/export', async (req, res) => {
+// GET export contacts to Excel (admin only)
+router.get('/export', requireAdmin, async (req, res) => {
   try {
     const result = await pool.query(
       'SELECT name, email, subscription_type, created_at FROM contacts WHERE is_active = true ORDER BY created_at DESC'
@@ -108,8 +109,8 @@ router.get('/export', async (req, res) => {
   }
 });
 
-// PATCH update contact (unsubscribe)
-router.patch('/:id', async (req, res) => {
+// PATCH update contact (admin only)
+router.patch('/:id', requireAdmin, async (req, res) => {
   try {
     const { id } = req.params;
     const { is_active } = req.body;
@@ -129,8 +130,8 @@ router.patch('/:id', async (req, res) => {
   }
 });
 
-// DELETE contact
-router.delete('/:id', async (req, res) => {
+// DELETE contact (admin only)
+router.delete('/:id', requireAdmin, async (req, res) => {
   try {
     const { id } = req.params;
     await pool.query('DELETE FROM contacts WHERE id = $1', [id]);

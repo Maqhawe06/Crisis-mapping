@@ -60,6 +60,15 @@ CREATE TABLE contacts (
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+-- Create users table (for role-based authentication)
+CREATE TABLE users (
+  id SERIAL PRIMARY KEY,
+  email VARCHAR(255) NOT NULL UNIQUE,
+  password_hash TEXT NOT NULL,
+  role VARCHAR(50) NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'admin')),
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
 -- Create indexes for performance
 CREATE INDEX idx_incidents_status ON incidents(status);
 CREATE INDEX idx_incidents_category ON incidents(category);
@@ -67,6 +76,7 @@ CREATE INDEX idx_incidents_severity ON incidents(severity);
 CREATE INDEX idx_incidents_created_at ON incidents(created_at DESC);
 CREATE INDEX idx_responses_incident_id ON responses(incident_id);
 CREATE INDEX idx_activity_log_incident_id ON activity_log(incident_id);
+CREATE INDEX idx_users_email ON users(email);
 
 -- Create function to update updated_at timestamp
 CREATE OR REPLACE FUNCTION update_updated_at_column()

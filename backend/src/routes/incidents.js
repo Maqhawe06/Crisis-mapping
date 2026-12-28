@@ -7,6 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const ExcelJS = require('exceljs');
 const PDFDocument = require('pdfkit');
+const { optionalAuth, requireAdmin } = require('../middleware/auth');
 
 // Setup multer for file uploads
 const upload = multer({ dest: path.join(__dirname, '../../uploads/') });
@@ -27,6 +28,9 @@ const validateIncident = [
 
 // "Do No Harm" privacy redaction for public/unauthenticated views
 function isPublicView(req) {
+  if (!req.user || req.user.role !== 'admin') {
+    return true;
+  }
   const role = (req.headers['x-role'] || req.query.role || 'eoc').toLowerCase();
   return role === 'public';
 }
@@ -248,7 +252,7 @@ router.get('/coordination/3w', async (req, res) => {
 });
 
 // GET HXL-Tagged Humanitarian CSV Export (UN OCHA / HDX compatible)
-router.get('/export/hxl', async (req, res) => {
+router.get('/export/hxl', optionalAuth, async (req, res) => {
   try {
     const result = await pool.query('SELECT * FROM incidents ORDER BY created_at DESC');
     const publicMode = isPublicView(req);
@@ -406,7 +410,7 @@ router.get('/export/sitrep', async (req, res) => {
 });
 
 // GET all incidents with filters
-router.get('/', async (req, res) => {
+router.get('/', optionalAuth, async (req, res) => {
   try {
     const { category, severity, status, limit = 50, offset = 0 } = req.query;
     let query = 'SELECT * FROM incidents WHERE 1=1';
@@ -437,7 +441,7 @@ router.get('/', async (req, res) => {
 });
 
 // GET single incident
-router.get('/:id', async (req, res) => {
+router.get('/:id', optionalAuth, async (req, res) => {
   try {
     const { id } = req.params;
     const incident = await pool.query('SELECT * FROM incidents WHERE id = $1', [id]);
@@ -511,8 +515,8 @@ router.post('/', upload.single('photo'), validateIncident, async (req, res) => {
   }
 });
 
-// PATCH update incident
-router.patch('/:id', validateIncident, async (req, res) => {
+// PATCH update incident (admin only)
+router.patch('/:id', requireAdmin, validateIncident, async (req, res) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) {
     return res.status(400).json({ errors: errors.array() });
@@ -560,8 +564,8 @@ router.patch('/:id', validateIncident, async (req, res) => {
   }
 });
 
-// DELETE incident
-router.delete('/:id', async (req, res) => {
+// DELETE incident (admin only)
+router.delete('/:id', requireAdmin, async (req, res) => {
   try {
     const { id } = req.params;
     
@@ -579,8 +583,8 @@ router.delete('/:id', async (req, res) => {
 
 // CREATIVE OPERATIONS
 
-// PATCH quick status update
-router.patch('/:id/status', async (req, res) => {
+// PATCH quick status update (admin only)
+router.patch('/:id/status', requireAdmin, async (req, res) => {
   try {
     const { id } = req.params;
     const { status } = req.body;
@@ -608,8 +612,8 @@ router.patch('/:id/status', async (req, res) => {
   }
 });
 
-// POST deploy responder unit to incident
-router.post('/:id/responses', async (req, res) => {
+// POST deploy responder unit to incident (admin only)
+router.post('/:id/responses', requireAdmin, async (req, res) => {
   try {
     const { id } = req.params;
     const { responder_name, response_type, resources_deployed, notes, team_size = 4 } = req.body;
@@ -653,8 +657,8 @@ router.post('/:id/responses', async (req, res) => {
   }
 });
 
-// POST Bulk status update
-router.post('/bulk/update-status', async (req, res) => {
+// POST Bulk status update (admin only)
+router.post('/bulk/update-status', requireAdmin, async (req, res) => {
   try {
     const { incident_ids, new_status } = req.body;
 
@@ -689,7 +693,7 @@ router.get('/map/heatmap', async (req, res) => {
 });
 
 // GET nearby incidents
-router.get('/map/nearby', async (req, res) => {
+router.get('/map/nearby', optionalAuth, async (req, res) => {
   try {
     const { latitude, longitude, radius_km = 10 } = req.query;
 
@@ -706,14 +710,15 @@ router.get('/map/nearby', async (req, res) => {
       [latitude, longitude, radius_km]
     );
 
-    res.json(result.rows);
+    const rows = isPublicView(req) ? result.rows.map(redactForPublic) : result.rows;
+    res.json(rows);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-// GET export incidents to Excel
-router.get('/export/excel', async (req, res) => {
+// GET export incidents to Excel (admin only)
+router.get('/export/excel', requireAdmin, async (req, res) => {
   try {
     const { category, severity, status, start_date, end_date } = req.query;
 
@@ -814,8 +819,8 @@ router.get('/export/excel', async (req, res) => {
   }
 });
 
-// GET export incidents to PDF
-router.get('/export/pdf', async (req, res) => {
+// GET export incidents to PDF (admin only)
+router.get('/export/pdf', requireAdmin, async (req, res) => {
   try {
     const { category, severity, status, start_date, end_date } = req.query;
 

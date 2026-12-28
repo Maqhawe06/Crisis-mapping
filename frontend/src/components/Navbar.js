@@ -1,9 +1,18 @@
 import React from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import './Navbar.css';
-import { FiMapPin, FiPlus, FiList, FiActivity, FiMail, FiSettings, FiAlertTriangle, FiLayers, FiShield } from 'react-icons/fi';
+import { FiMapPin, FiPlus, FiList, FiActivity, FiMail, FiSettings, FiAlertTriangle, FiLayers, FiShield, FiLogIn, FiLogOut } from 'react-icons/fi';
+import { useAuth } from '../context/AuthContext';
 
 function Navbar({ onContactClick, role = 'eoc', onRoleChange }) {
+  const { user, logout } = useAuth();
+  const navigate = useNavigate();
+
+  const handleLogout = async () => {
+    await logout();
+    navigate('/login');
+  };
+
   return (
     <nav className="navbar">
       <div className="navbar-container">
@@ -60,6 +69,22 @@ function Navbar({ onContactClick, role = 'eoc', onRoleChange }) {
             <button onClick={onContactClick} className="nav-link nav-link-btn contact-btn">
               <FiMail /> Contact
             </button>
+          </li>
+          <li className="nav-item">
+            {user ? (
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="nav-link auth-nav-btn"
+                title={`Signed in as ${user.email} (${user.role})`}
+              >
+                <FiLogOut /> Sign Out
+              </button>
+            ) : (
+              <Link to="/login" className="nav-link auth-nav-btn">
+                <FiLogIn /> Sign In
+              </Link>
+            )}
           </li>
         </ul>
       </div>

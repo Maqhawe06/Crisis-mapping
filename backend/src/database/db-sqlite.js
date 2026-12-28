@@ -2,7 +2,7 @@ const sqlite3 = require('sqlite3').verbose();
 const path = require('path');
 
 // Use SQLite for development (no PostgreSQL needed!)
-const dbPath = path.join(__dirname, '../../crisis_mapping.db');
+const dbPath = process.env.SQLITE_DB_PATH || path.join(__dirname, '../../crisis_mapping.db');
 
 const db = new sqlite3.Database(dbPath, (err) => {
   if (err) {
@@ -136,6 +136,20 @@ function initializeDatabase() {
     `, (err) => {
       if (err) console.error('Error creating telemetry_events table:', err);
       else console.log('✅ Telemetry table ready');
+    });
+
+    // Create users table for role-based authentication
+    db.run(`
+      CREATE TABLE IF NOT EXISTS users (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        email VARCHAR(255) NOT NULL UNIQUE,
+        password_hash TEXT NOT NULL,
+        role VARCHAR(50) NOT NULL DEFAULT 'user',
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      )
+    `, (err) => {
+      if (err) console.error('Error creating users table:', err);
+      else console.log('✅ Users table ready');
     });
   });
 }

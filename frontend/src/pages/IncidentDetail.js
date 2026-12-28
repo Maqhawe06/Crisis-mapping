@@ -31,6 +31,7 @@ function IncidentDetail({ role = 'eoc' }) {
       setNotFound(false);
       const response = await fetch(`/api/incidents/${id}?role=${role}`, {
         headers: { 'x-role': role },
+        credentials: 'include',
       });
       if (!response.ok) {
         if (response.status === 404) {
@@ -65,6 +66,7 @@ function IncidentDetail({ role = 'eoc' }) {
       const response = await fetch(`/api/incidents/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
         body: JSON.stringify(formData),
       });
       if (!response.ok) throw new Error('Update failed');
@@ -84,6 +86,7 @@ function IncidentDetail({ role = 'eoc' }) {
       const response = await fetch(`/api/incidents/${id}/status`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
         body: JSON.stringify({ status: nextStatus }),
       });
       if (!response.ok) throw new Error('Status update failed');
@@ -105,6 +108,7 @@ function IncidentDetail({ role = 'eoc' }) {
       const response = await fetch(`/api/incidents/${id}/responses`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
         body: JSON.stringify(dispatchForm),
       });
       if (!response.ok) throw new Error('Dispatch failed');
@@ -128,7 +132,11 @@ function IncidentDetail({ role = 'eoc' }) {
   const handleDelete = async () => {
     if (window.confirm('Are you sure you want to delete this incident?')) {
       try {
-        await fetch(`/api/incidents/${id}`, { method: 'DELETE' });
+        const response = await fetch(`/api/incidents/${id}`, {
+          method: 'DELETE',
+          credentials: 'include',
+        });
+        if (!response.ok) throw new Error('Delete failed');
         navigate('/incidents');
       } catch (error) {
         console.error('Error deleting incident:', error);

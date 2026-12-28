@@ -65,6 +65,7 @@ function CoordinationHub({ incidents, role, onRefresh }) {
       const res = await fetch(`/api/incidents/${incidentId}/status`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
         body: JSON.stringify({ status: 'verified' }),
       });
       if (res.ok) {

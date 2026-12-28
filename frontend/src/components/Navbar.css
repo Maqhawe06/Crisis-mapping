@@ -124,3 +124,15 @@
   background: rgba(20, 27, 36, 0.55);
   border-color: rgba(255, 255, 255, 0.4);
 }
+
+.auth-nav-btn {
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  background: rgba(0, 0, 0, 0.18);
+  color: white;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.auth-nav-btn:hover {
+  background: rgba(255, 255, 255, 0.25);
+}
