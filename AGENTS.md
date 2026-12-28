@@ -23,7 +23,22 @@ npm ci
 find src -type f -name '*.js' -print0 | xargs -0 -n 1 node --check
 ```
 
-> Note: Do not run `npm run migrate` because `backend/src/database/migrate.js` does not exist in this repository.
+#### Database Migrations (`backend/`)
+
+Run database migrations from the `backend/` directory:
+
+```bash
+cd backend
+npm run migrate
+```
+
+- **Default (SQLite mode)**: Runs without extra environment variables and applies the SQLite tables, column migrations, and indexes to `backend/crisis_mapping.db`. Safe to run repeatedly.
+- **PostgreSQL mode**: Set `USE_POSTGRES=true` along with the PostgreSQL connection variables from `backend/src/database/db.js` (`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`) to apply `backend/src/database/schema.sql` inside a transaction:
+
+```bash
+cd backend
+USE_POSTGRES=true DB_HOST=localhost DB_PORT=5432 DB_NAME=crisis_mapping DB_USER=postgres DB_PASSWORD=your_password npm run migrate
+```
 
 ### Desktop (`desktop/`)
 
