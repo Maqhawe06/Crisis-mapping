@@ -238,6 +238,16 @@
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.14);
 }
 
+.map-wrapper.location-selector-mode {
+  gap: 8px;
+}
+
+.map-wrapper.location-selector-mode .map-container {
+  height: 360px;
+  border-radius: 0;
+  box-shadow: none;
+}
+
 /* Custom pulsing crisis pins */
 .custom-crisis-pin {
   background: transparent;

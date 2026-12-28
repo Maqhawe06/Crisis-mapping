@@ -3,6 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { MapContainer, TileLayer, Marker, Circle } from 'react-leaflet';
 import './IncidentDetail.css';
 import { FiArrowLeft, FiEdit2, FiTrash2, FiSend, FiCheckCircle, FiAlertCircle, FiUsers } from 'react-icons/fi';
+import LocationPicker, { validateLocationFields } from '../components/LocationPicker';
 
 const STATUS_STEPS = ['reported', 'verified', 'responding', 'resolved'];
 
@@ -24,6 +25,7 @@ function IncidentDetail({ role = 'eoc' }) {
   });
   const [dispatching, setDispatching] = useState(false);
   const [feedback, setFeedback] = useState(null);
+  const [locationError, setLocationError] = useState('');
 
   const fetchIncident = useCallback(async () => {
     try {
@@ -60,12 +62,33 @@ function IncidentDetail({ role = 'eoc' }) {
     setTimeout(() => setFeedback(null), 3500);
   };
 
+  const handleLocationChange = (updates) => {
+    setFormData((prev) => ({
+      ...prev,
+      ...updates,
+    }));
+    setLocationError('');
+  };
+
   const handleSave = async () => {
+    const validation = validateLocationFields(formData);
+    if (!validation.valid) {
+      setLocationError(validation.error);
+      showToast(validation.error, 'error');
+      return;
+    }
+    setLocationError('');
+
     try {
       const response = await fetch(`/api/incidents/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(formData),
+        body: JSON.stringify({
+          ...formData,
+          latitude: Number(formData.latitude),
+          longitude: Number(formData.longitude),
+          location_name: String(formData.location_name).trim(),
+        }),
       });
       if (!response.ok) throw new Error('Update failed');
       await fetchIncident();
@@ -266,19 +289,25 @@ function IncidentDetail({ role = 'eoc' }) {
               onChange={(e) => setFormData({ ...formData, description: e.target.value })}
             />
           </div>
-          <div className="form-row">
-            <div className="form-group">
-              <label>Latitude</label>
-              <input type="number" step="0.00001" value={formData.latitude ?? ''} onChange={(e) => setFormData({ ...formData, latitude: e.target.value })} />
-            </div>
-            <div className="form-group">
-              <label>Longitude</label>
-              <input type="number" step="0.00001" value={formData.longitude ?? ''} onChange={(e) => setFormData({ ...formData, longitude: e.target.value })} />
-            </div>
-          </div>
+          <LocationPicker
+            latitude={formData.latitude ?? ''}
+            longitude={formData.longitude ?? ''}
+            locationName={formData.location_name || ''}
+            onChange={handleLocationChange}
+            error={locationError}
+          />
           <div className="form-row">
             <button className="btn-primary" onClick={handleSave}>Save Changes</button>
-            <button className="btn-secondary" onClick={() => setIsEditing(false)}>Cancel</button>
+            <button
+              className="btn-secondary"
+              onClick={() => {
+                setFormData(incident);
+                setLocationError('');
+                setIsEditing(false);
+              }}
+            >
+              Cancel
+            </button>
           </div>
         </div>
       ) : (
