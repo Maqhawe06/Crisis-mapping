@@ -1,36 +1,31 @@
 // Geocoding utilities for reverse geocoding (coordinates to place names)
 
 export const reverseGeocode = async (latitude, longitude) => {
-  try {
-    // Using Nominatim API (OpenStreetMap) for reverse geocoding
-    const response = await fetch(
-      `https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}&zoom=18&addressdetails=1`
-    );
+  // Using Nominatim API (OpenStreetMap) for reverse geocoding
+  const response = await fetch(
+    `https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}&zoom=18&addressdetails=1`
+  );
 
-    if (!response.ok) {
-      throw new Error('Geocoding request failed');
-    }
-
-    const data = await response.json();
-
-    if (data && data.display_name) {
-      return {
-        display_name: data.display_name,
-        address: data.address || {},
-        full_address: data.display_name,
-        // Extract useful address components
-        city: data.address?.city || data.address?.town || data.address?.village || '',
-        state: data.address?.state || data.address?.province || '',
-        country: data.address?.country || '',
-        postcode: data.address?.postcode || '',
-      };
-    }
-
-    return null;
-  } catch (error) {
-    console.error('Reverse geocoding error:', error);
-    return null;
+  if (!response.ok) {
+    throw new Error(`Geocoding request failed with status ${response.status}`);
   }
+
+  const data = await response.json();
+
+  if (data && data.display_name) {
+    return {
+      display_name: data.display_name,
+      address: data.address || {},
+      full_address: data.display_name,
+      // Extract useful address components
+      city: data.address?.city || data.address?.town || data.address?.village || '',
+      state: data.address?.state || data.address?.province || '',
+      country: data.address?.country || '',
+      postcode: data.address?.postcode || '',
+    };
+  }
+
+  return null;
 };
 
 export const formatAddress = (geocodeResult) => {
