@@ -405,27 +405,85 @@ router.get('/export/sitrep', async (req, res) => {
   }
 });
 
+function getNextCalendarDay(dateStr) {
+  const [year, month, day] = dateStr.split('-').map(Number);
+  const nextDay = new Date(Date.UTC(year, month - 1, day + 1));
+  return nextDay.toISOString().slice(0, 10);
+}
+
+// Shared parameterized filter builder used by list, Excel export, and PDF export endpoints
+function buildIncidentFilterClause(queryParams = {}) {
+  const {
+    category,
+    severity,
+    status,
+    search,
+    start_date,
+    end_date,
+    startDate,
+    endDate,
+  } = queryParams;
+
+  const conditions = [];
+  const params = [];
+
+  if (typeof category === 'string' && category.trim()) {
+    params.push(category.trim());
+    conditions.push(`category = $${params.length}`);
+  }
+
+  if (typeof severity === 'string' && severity.trim()) {
+    params.push(severity.trim());
+    conditions.push(`severity = $${params.length}`);
+  }
+
+  if (typeof status === 'string' && status.trim()) {
+    params.push(status.trim());
+    conditions.push(`status = $${params.length}`);
+  }
+
+  if (typeof search === 'string' && search.trim()) {
+    params.push(`%${search.trim().toLowerCase()}%`);
+    const searchIdx = params.length;
+    conditions.push(`(LOWER(title) LIKE $${searchIdx} OR LOWER(location_name) LIKE $${searchIdx})`);
+  }
+
+  const rawStartDate = typeof start_date === 'string' && start_date.trim()
+    ? start_date.trim()
+    : (typeof startDate === 'string' && startDate.trim() ? startDate.trim() : '');
+
+  if (rawStartDate) {
+    params.push(rawStartDate);
+    conditions.push(`created_at >= $${params.length}`);
+  }
+
+  const rawEndDate = typeof end_date === 'string' && end_date.trim()
+    ? end_date.trim()
+    : (typeof endDate === 'string' && endDate.trim() ? endDate.trim() : '');
+
+  if (rawEndDate) {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(rawEndDate)) {
+      params.push(getNextCalendarDay(rawEndDate));
+      conditions.push(`created_at < $${params.length}`);
+    } else {
+      params.push(rawEndDate);
+      conditions.push(`created_at <= $${params.length}`);
+    }
+  }
+
+  const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+  return { whereClause, params };
+}
+
 // GET all incidents with filters
 router.get('/', async (req, res) => {
   try {
-    const { category, severity, status, limit = 50, offset = 0 } = req.query;
-    let query = 'SELECT * FROM incidents WHERE 1=1';
-    const params = [];
+    const { limit = 50, offset = 0 } = req.query;
+    const { whereClause, params } = buildIncidentFilterClause(req.query);
 
-    if (category) {
-      query += ' AND category = $' + (params.length + 1);
-      params.push(category);
-    }
-    if (severity) {
-      query += ' AND severity = $' + (params.length + 1);
-      params.push(severity);
-    }
-    if (status) {
-      query += ' AND status = $' + (params.length + 1);
-      params.push(status);
-    }
-
-    query += ' ORDER BY created_at DESC LIMIT $' + (params.length + 1) + ' OFFSET $' + (params.length + 2);
+    const limitIdx = params.length + 1;
+    const offsetIdx = params.length + 2;
+    const query = `SELECT * FROM incidents ${whereClause} ORDER BY created_at DESC LIMIT $${limitIdx} OFFSET $${offsetIdx}`;
     params.push(limit, offset);
 
     const result = await pool.query(query, params);
@@ -715,33 +773,8 @@ router.get('/map/nearby', async (req, res) => {
 // GET export incidents to Excel
 router.get('/export/excel', async (req, res) => {
   try {
-    const { category, severity, status, start_date, end_date } = req.query;
-
-    let query = 'SELECT * FROM incidents WHERE 1=1';
-    const params = [];
-
-    if (category) {
-      query += ' AND category = $' + (params.length + 1);
-      params.push(category);
-    }
-    if (severity) {
-      query += ' AND severity = $' + (params.length + 1);
-      params.push(severity);
-    }
-    if (status) {
-      query += ' AND status = $' + (params.length + 1);
-      params.push(status);
-    }
-    if (start_date) {
-      query += ' AND created_at >= $' + (params.length + 1);
-      params.push(start_date);
-    }
-    if (end_date) {
-      query += ' AND created_at <= $' + (params.length + 1);
-      params.push(end_date);
-    }
-
-    query += ' ORDER BY created_at DESC';
+    const { whereClause, params } = buildIncidentFilterClause(req.query);
+    const query = `SELECT * FROM incidents ${whereClause} ORDER BY created_at DESC`;
 
     const result = await pool.query(query, params);
     const incidents = result.rows;
@@ -817,37 +850,8 @@ router.get('/export/excel', async (req, res) => {
 // GET export incidents to PDF
 router.get('/export/pdf', async (req, res) => {
   try {
-    const { category, severity, status, start_date, end_date } = req.query;
-
-    let query = 'SELECT * FROM incidents WHERE 1=1';
-    const params = [];
-
-    if (category) {
-      query += ' AND category = $' + (params.length + 1);
-      params.push(category);
-    }
-    if (severity) {
-      query += ' AND severity = $' + (params.length + 1);
-      params.push(severity);
-    }
-    if (status) {
-      query += ' AND severity = $' + (params.length + 1);
-      params.push(severity);
-    }
-    if (status) {
-      query += ' AND status = $' + (params.length + 1);
-      params.push(status);
-    }
-    if (start_date) {
-      query += ' AND created_at >= $' + (params.length + 1);
-      params.push(start_date);
-    }
-    if (end_date) {
-      query += ' AND created_at <= $' + (params.length + 1);
-      params.push(end_date);
-    }
-
-    query += ' ORDER BY created_at DESC';
+    const { whereClause, params } = buildIncidentFilterClause(req.query);
+    const query = `SELECT * FROM incidents ${whereClause} ORDER BY created_at DESC`;
 
     const result = await pool.query(query, params);
     const incidents = result.rows;
@@ -885,7 +889,12 @@ router.get('/export/pdf', async (req, res) => {
       doc.fontSize(10);
       doc.text(`Category: ${incident.category} | Severity: ${incident.severity} | Status: ${incident.status}`);
       doc.text(`Location: ${incident.location_name}`);
-      doc.text(`Coordinates: ${incident.latitude.toFixed(4)}, ${incident.longitude.toFixed(4)}`);
+      const lat = Number(incident.latitude);
+      const lng = Number(incident.longitude);
+      const coords = Number.isFinite(lat) && Number.isFinite(lng)
+        ? `${lat.toFixed(4)}, ${lng.toFixed(4)}`
+        : 'N/A';
+      doc.text(`Coordinates: ${coords}`);
       doc.text(`Reported by: ${incident.reported_by}`);
       doc.text(`Created: ${new Date(incident.created_at).toLocaleString()}`);
       if (incident.description) {
@@ -900,5 +909,7 @@ router.get('/export/pdf', async (req, res) => {
     res.status(500).json({ error: 'Failed to export incidents' });
   }
 });
+
+router.buildIncidentFilterClause = buildIncidentFilterClause;
 
 module.exports = router;

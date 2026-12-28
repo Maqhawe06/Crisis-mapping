@@ -1,107 +1,184 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { FiDownload, FiFileText, FiFilter, FiSearch, FiEdit, FiTrash2, FiEye } from 'react-icons/fi';
 import './IncidentsAdmin.css';
 
+const FILTER_KEYS = ['search', 'category', 'severity', 'status', 'start_date', 'end_date'];
+
+function buildIncidentQueryParams(activeFilters) {
+  const queryParams = new URLSearchParams();
+  FILTER_KEYS.forEach((key) => {
+    const rawValue = activeFilters[key];
+    const value = typeof rawValue === 'string' ? rawValue.trim() : rawValue;
+    if (value) {
+      queryParams.append(key, value);
+    }
+  });
+  return queryParams;
+}
+
 function IncidentsAdmin() {
+  const navigate = useNavigate();
   const [incidents, setIncidents] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [exportingType, setExportingType] = useState(null);
   const [error, setError] = useState('');
   const [filters, setFilters] = useState({
     category: '',
     severity: '',
     status: '',
     search: '',
-    startDate: '',
-    endDate: '',
+    start_date: '',
+    end_date: '',
   });
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [showFilters, setShowFilters] = useState(false);
 
-  const fetchIncidents = async () => {
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(filters.search);
+    }, 300);
+
+    return () => clearTimeout(timer);
+  }, [filters.search]);
+
+  const fetchIncidents = useCallback(async (activeFilters, signal) => {
     try {
+      setError('');
       setLoading(true);
-      const queryParams = new URLSearchParams();
+      const queryParams = buildIncidentQueryParams(activeFilters);
+      const queryString = queryParams.toString();
+      const url = queryString ? `/api/incidents?${queryString}` : '/api/incidents';
 
-      Object.entries(filters).forEach(([key, value]) => {
-        if (value) queryParams.append(key, value);
-      });
-
-      const response = await fetch(`/api/incidents?${queryParams}`);
+      const response = await fetch(url, { signal });
+      if (!response.ok) {
+        throw new Error(`Request failed with status ${response.status}`);
+      }
       const data = await response.json();
+      if (!Array.isArray(data)) {
+        throw new Error('Unexpected response format');
+      }
       setIncidents(data);
-    } catch (error) {
-      console.error('Error fetching incidents:', error);
-      setError('Failed to load incidents');
+    } catch (err) {
+      if (err.name === 'AbortError') {
+        return;
+      }
+      console.error('Error fetching incidents:', err);
+      setError('Failed to load incidents. Please try again.');
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) {
+        setLoading(false);
+      }
     }
-  };
+  }, []);
 
   useEffect(() => {
-    fetchIncidents();
-  }, [filters]);
+    const controller = new AbortController();
+    fetchIncidents(
+      {
+        search: debouncedSearch,
+        category: filters.category,
+        severity: filters.severity,
+        status: filters.status,
+        start_date: filters.start_date,
+        end_date: filters.end_date,
+      },
+      controller.signal
+    );
+
+    return () => controller.abort();
+  }, [
+    debouncedSearch,
+    filters.category,
+    filters.severity,
+    filters.status,
+    filters.start_date,
+    filters.end_date,
+    fetchIncidents,
+  ]);
 
   const handleFilterChange = (e) => {
     const { name, value } = e.target;
-    setFilters(prev => ({
+    setFilters((prev) => ({
       ...prev,
-      [name]: value
+      [name]: value,
     }));
   };
 
   const handleExportExcel = async () => {
+    if (exportingType) return;
     try {
-      const queryParams = new URLSearchParams();
+      setError('');
+      setExportingType('excel');
+      const queryParams = buildIncidentQueryParams(filters);
+      const queryString = queryParams.toString();
+      const url = queryString
+        ? `/api/incidents/export/excel?${queryString}`
+        : '/api/incidents/export/excel';
 
-      Object.entries(filters).forEach(([key, value]) => {
-        if (value) queryParams.append(key, value);
-      });
-
-      const response = await fetch(`/api/incidents/export/excel?${queryParams}`);
+      const response = await fetch(url);
       if (response.ok) {
         const blob = await response.blob();
-        const url = window.URL.createObjectURL(blob);
+        const objectUrl = window.URL.createObjectURL(blob);
         const a = document.createElement('a');
-        a.href = url;
+        a.href = objectUrl;
         a.download = `crisis_incidents_${new Date().toISOString().split('T')[0]}.xlsx`;
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
-        window.URL.revokeObjectURL(url);
+        window.URL.revokeObjectURL(objectUrl);
       } else {
-        setError('Failed to export incidents');
+        setError('Failed to export incidents to Excel. Please try again.');
       }
-    } catch (error) {
-      console.error('Error exporting incidents:', error);
-      setError('Failed to export incidents');
+    } catch (err) {
+      console.error('Error exporting incidents:', err);
+      setError('Failed to export incidents to Excel. Please try again.');
+    } finally {
+      setExportingType(null);
     }
   };
 
   const handleExportPDF = async () => {
+    if (exportingType) return;
     try {
-      const queryParams = new URLSearchParams();
+      setError('');
+      setExportingType('pdf');
+      const queryParams = buildIncidentQueryParams(filters);
+      const queryString = queryParams.toString();
+      const url = queryString
+        ? `/api/incidents/export/pdf?${queryString}`
+        : '/api/incidents/export/pdf';
 
-      Object.entries(filters).forEach(([key, value]) => {
-        if (value) queryParams.append(key, value);
-      });
-
-      const response = await fetch(`/api/incidents/export/pdf?${queryParams}`);
+      const response = await fetch(url);
       if (response.ok) {
         const blob = await response.blob();
-        const url = window.URL.createObjectURL(blob);
+        const objectUrl = window.URL.createObjectURL(blob);
         const a = document.createElement('a');
-        a.href = url;
+        a.href = objectUrl;
         a.download = `crisis_incidents_${new Date().toISOString().split('T')[0]}.pdf`;
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
-        window.URL.revokeObjectURL(url);
+        window.URL.revokeObjectURL(objectUrl);
       } else {
-        setError('Failed to export incidents');
+        setError('Failed to export incidents to PDF. Please try again.');
       }
-    } catch (error) {
-      console.error('Error exporting incidents:', error);
-      setError('Failed to export incidents');
+    } catch (err) {
+      console.error('Error exporting incidents:', err);
+      setError('Failed to export incidents to PDF. Please try again.');
+    } finally {
+      setExportingType(null);
     }
+  };
+
+  const handleViewDetails = (id) => {
+    navigate(`/incidents/${id}`, { state: { from: '/admin/incidents' } });
+  };
+
+  const handleEditIncident = (id) => {
+    navigate(`/incidents/${id}?edit=true`, {
+      state: { edit: true, from: '/admin/incidents' },
+    });
   };
 
   const handleDeleteIncident = async (id) => {
@@ -110,18 +187,19 @@ function IncidentsAdmin() {
     }
 
     try {
+      setError('');
       const response = await fetch(`/api/incidents/${id}`, {
         method: 'DELETE',
       });
 
       if (response.ok) {
-        setIncidents(incidents.filter(incident => incident.id !== id));
+        setIncidents((prev) => prev.filter((incident) => incident.id !== id));
       } else {
-        setError('Failed to delete incident');
+        setError('Failed to delete incident. Please try again.');
       }
-    } catch (error) {
-      console.error('Error deleting incident:', error);
-      setError('Failed to delete incident');
+    } catch (err) {
+      console.error('Error deleting incident:', err);
+      setError('Failed to delete incident. Please try again.');
     }
   };
 
@@ -145,36 +223,43 @@ function IncidentsAdmin() {
     return colors[status] || '#95a5a6';
   };
 
-  if (loading) {
-    return <div className="incidents-admin"><div className="loading">Loading incidents...</div></div>;
-  }
-
   return (
     <div className="incidents-admin">
       <div className="admin-header">
         <h1>Incidents Management</h1>
         <div className="admin-actions">
-          <button onClick={() => setShowFilters(!showFilters)} className="btn-filter">
+          <button type="button" onClick={() => setShowFilters(!showFilters)} className="btn-filter">
             <FiFilter /> Filters
           </button>
-          <button onClick={handleExportExcel} className="btn-export">
-            <FiDownload /> Export Excel
+          <button
+            type="button"
+            onClick={handleExportExcel}
+            className="btn-export"
+            disabled={exportingType !== null}
+          >
+            <FiDownload /> {exportingType === 'excel' ? 'Exporting Excel...' : 'Export Excel'}
           </button>
-          <button onClick={handleExportPDF} className="btn-export">
-            <FiFileText /> Export PDF
+          <button
+            type="button"
+            onClick={handleExportPDF}
+            className="btn-export"
+            disabled={exportingType !== null}
+          >
+            <FiFileText /> {exportingType === 'pdf' ? 'Exporting PDF...' : 'Export PDF'}
           </button>
         </div>
       </div>
 
-      {error && <div className="error-message">{error}</div>}
+      {error && <div className="error-message" role="alert">{error}</div>}
 
       {/* Filters */}
       {showFilters && (
         <div className="filters-panel">
           <div className="filters-grid">
             <div className="filter-group">
-              <label>Search</label>
+              <label htmlFor="admin-filter-search">Search</label>
               <input
+                id="admin-filter-search"
                 type="text"
                 name="search"
                 value={filters.search}
@@ -183,8 +268,8 @@ function IncidentsAdmin() {
               />
             </div>
             <div className="filter-group">
-              <label>Category</label>
-              <select name="category" value={filters.category} onChange={handleFilterChange}>
+              <label htmlFor="admin-filter-category">Category</label>
+              <select id="admin-filter-category" name="category" value={filters.category} onChange={handleFilterChange}>
                 <option value="">All Categories</option>
                 <option value="flood">Flood</option>
                 <option value="earthquake">Earthquake</option>
@@ -197,8 +282,8 @@ function IncidentsAdmin() {
               </select>
             </div>
             <div className="filter-group">
-              <label>Severity</label>
-              <select name="severity" value={filters.severity} onChange={handleFilterChange}>
+              <label htmlFor="admin-filter-severity">Severity</label>
+              <select id="admin-filter-severity" name="severity" value={filters.severity} onChange={handleFilterChange}>
                 <option value="">All Severities</option>
                 <option value="critical">Critical</option>
                 <option value="high">High</option>
@@ -207,8 +292,8 @@ function IncidentsAdmin() {
               </select>
             </div>
             <div className="filter-group">
-              <label>Status</label>
-              <select name="status" value={filters.status} onChange={handleFilterChange}>
+              <label htmlFor="admin-filter-status">Status</label>
+              <select id="admin-filter-status" name="status" value={filters.status} onChange={handleFilterChange}>
                 <option value="">All Statuses</option>
                 <option value="reported">Reported</option>
                 <option value="verified">Verified</option>
@@ -217,20 +302,22 @@ function IncidentsAdmin() {
               </select>
             </div>
             <div className="filter-group">
-              <label>Start Date</label>
+              <label htmlFor="admin-filter-start-date">Start Date</label>
               <input
+                id="admin-filter-start-date"
                 type="date"
-                name="startDate"
-                value={filters.startDate}
+                name="start_date"
+                value={filters.start_date}
                 onChange={handleFilterChange}
               />
             </div>
             <div className="filter-group">
-              <label>End Date</label>
+              <label htmlFor="admin-filter-end-date">End Date</label>
               <input
+                id="admin-filter-end-date"
                 type="date"
-                name="endDate"
-                value={filters.endDate}
+                name="end_date"
+                value={filters.end_date}
                 onChange={handleFilterChange}
               />
             </div>
@@ -266,6 +353,12 @@ function IncidentsAdmin() {
 
       {/* Incidents Table */}
       <div className="incidents-table-container">
+        {loading && (
+          <div className="table-loading-bar" role="status" aria-live="polite">
+            Loading incidents...
+          </div>
+        )}
+
         <table className="incidents-table">
           <thead>
             <tr>
@@ -310,15 +403,29 @@ function IncidentsAdmin() {
                 <td>{new Date(incident.created_at).toLocaleDateString()}</td>
                 <td>
                   <div className="action-buttons">
-                    <button className="btn-action" title="View Details">
+                    <button
+                      type="button"
+                      className="btn-action"
+                      title="View Details"
+                      aria-label={`View details for ${incident.title}`}
+                      onClick={() => handleViewDetails(incident.id)}
+                    >
                       <FiEye />
                     </button>
-                    <button className="btn-action" title="Edit">
+                    <button
+                      type="button"
+                      className="btn-action"
+                      title="Edit"
+                      aria-label={`Edit ${incident.title}`}
+                      onClick={() => handleEditIncident(incident.id)}
+                    >
                       <FiEdit />
                     </button>
                     <button
+                      type="button"
                       className="btn-action delete"
                       title="Delete"
+                      aria-label={`Delete ${incident.title}`}
                       onClick={() => handleDeleteIncident(incident.id)}
                     >
                       <FiTrash2 />
@@ -330,7 +437,7 @@ function IncidentsAdmin() {
           </tbody>
         </table>
 
-        {incidents.length === 0 && (
+        {!loading && incidents.length === 0 && (
           <div className="no-incidents">
             <FiSearch />
             <p>No incidents found matching your criteria</p>
