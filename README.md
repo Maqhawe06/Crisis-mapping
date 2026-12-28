@@ -13,7 +13,7 @@ An open-source, offline-first **Crisis Mapping & Emergency Operations Centre (EO
 During floods, wildfires, infrastructure failures, and public health outbreaks, municipal Civil Protection Units and local NGOs routinely abandon complex GIS software and revert to WhatsApp groups and spreadsheets. **Crisis Mapping** meets responders where they already work—while automating the reporting required by ministries and international donors:
 
 - **Tactical Crisis Map (`/map`):** Dark Ops, Satellite, and Street basemaps; live severity/category filters; pulsing critical incident markers; scaled impact zones; and dynamic density heatmaps.
-- **WhatsApp / SMS Quick-Ingest ("Paste-to-Pin") (`/report`):** Paste an unstructured field alert to automatically extract category, severity, coordinates/location, affected totals, and SADD demographics.
+- **WhatsApp / SMS Quick-Ingest ("Paste-to-Pin") (`/report`):** Paste an unstructured field alert in **English, IsiNdebele, or ChiShona** — powered by **OpenRouter AI** (`/api/v1/responses`, defaulting to `openrouter/free` with `X-OpenRouter-App-Visibility: hidden`) with seamless fallback to a built-in **offline multilingual parser** when disconnected or without an API key. Automatically extracts category, severity, coordinates/location, English translation summary, affected totals, and SADD demographics.
 - **Offline-First Reporting Queue:** Works with zero cellular/internet connectivity; queues reports locally and auto-syncs when signal returns.
 - **3W Coordination Matrix & Coverage Gap Detection (`/coordination`):** Tracks **Who** is doing **What**, **Where**, and flags active incidents with **zero dispatched responder units**.
 - **SADD Vulnerability Tracking:** Captures Sex-, Age-, and Disability-Disaggregated data (Women, Children, Elderly, Persons with Disabilities) aligned with UN humanitarian standards.
@@ -67,16 +67,16 @@ This repo includes [render.yaml](render.yaml) and root [package.json](package.js
 
 ## API Highlights
 
-| Endpoint | Purpose |
-| :--- | :--- |
-| `GET /api/incidents` | Filtered incidents (`x-role: public` enables Do No Harm redaction) |
-| `POST /api/incidents/parse-message` | Parses unstructured WhatsApp/SMS alerts into structured incident JSON |
-| `PATCH /api/incidents/:id/status` | 1-click workflow transition (`reported → verified → responding → resolved`) |
-| `POST /api/incidents/:id/responses` | Dispatches a responder unit & logs to activity audit trail |
-| `GET /api/incidents/coordination/3w` | Returns 3W deployments, SADD totals, and unserved gap zones |
-| `GET /api/incidents/export/sitrep` | Downloads 1-click Executive Situation Report (PDF) |
-| `GET /api/incidents/export/hxl` | Downloads UN OCHA / HDX HXL-tagged CSV |
-| `GET /api/telemetry/outcomes` | Privacy-safe product adoption metrics (completion rate, exports, syncs) |
+| Endpoint                             | Purpose                                                                     |
+| :----------------------------------- | :-------------------------------------------------------------------------- |
+| `GET /api/incidents`                 | Filtered incidents (`x-role: public` enables Do No Harm redaction)          |
+| `POST /api/incidents/parse-message`  | Parses unstructured WhatsApp/SMS alerts into structured incident JSON       |
+| `PATCH /api/incidents/:id/status`    | 1-click workflow transition (`reported → verified → responding → resolved`) |
+| `POST /api/incidents/:id/responses`  | Dispatches a responder unit & logs to activity audit trail                  |
+| `GET /api/incidents/coordination/3w` | Returns 3W deployments, SADD totals, and unserved gap zones                 |
+| `GET /api/incidents/export/sitrep`   | Downloads 1-click Executive Situation Report (PDF)                          |
+| `GET /api/incidents/export/hxl`      | Downloads UN OCHA / HDX HXL-tagged CSV                                      |
+| `GET /api/telemetry/outcomes`        | Privacy-safe product adoption metrics (completion rate, exports, syncs)     |
 
 ---
 

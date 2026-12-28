@@ -14,6 +14,8 @@ const ALLOWED_EVENTS = new Set([
   'responder_dispatched',
   'status_transitioned',
   'privacy_toggled',
+  'portal_language_selected',
+  'ai_portal_chat',
 ]);
 
 // POST record a privacy-safe product outcome event (no PII stored)

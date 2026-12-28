@@ -9,6 +9,8 @@ const dashboardRouter = require('./routes/dashboard');
 const healthRouter = require('./routes/health');
 const contactsRouter = require('./routes/contacts');
 const telemetryRouter = require('./routes/telemetry');
+const aiRouter = require('./routes/ai');
+const demographicsRouter = require('./routes/demographics');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -25,6 +27,8 @@ app.use('/api/incidents', incidentsRouter);
 app.use('/api/dashboard', dashboardRouter);
 app.use('/api/contacts', contactsRouter);
 app.use('/api/telemetry', telemetryRouter);
+app.use('/api/ai', aiRouter);
+app.use('/api/demographics', demographicsRouter);
 
 // Serve React production build when available (single-service cloud deploy)
 const frontendBuildPath = path.join(__dirname, '../../frontend/build');

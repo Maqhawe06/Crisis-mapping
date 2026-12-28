@@ -11,9 +11,14 @@ import {
   FiAlertTriangle,
   FiLayers,
   FiShield,
+  FiGlobe,
+  FiTrendingUp,
 } from 'react-icons/fi';
+import { useLanguage } from '../context/LanguageContext';
 
 function Navbar({ onContactClick, role = 'eoc', onRoleChange }) {
+  const { t, openPortal } = useLanguage();
+
   return (
     <nav className="navbar">
       <div className="navbar-container">
@@ -23,33 +28,48 @@ function Navbar({ onContactClick, role = 'eoc', onRoleChange }) {
         <ul className="nav-menu">
           <li className="nav-item">
             <Link to="/" className="nav-link">
-              <FiActivity /> Dashboard
+              <FiActivity /> {t.navDashboard}
             </Link>
           </li>
           <li className="nav-item">
             <Link to="/map" className="nav-link">
-              <FiMapPin /> Map
+              <FiMapPin /> {t.navMap}
             </Link>
           </li>
           <li className="nav-item">
             <Link to="/coordination" className="nav-link">
-              <FiLayers /> 3W &amp; SitRep
+              <FiLayers /> {t.nav3W}
+            </Link>
+          </li>
+          <li className="nav-item">
+            <Link to="/demographics" className="nav-link">
+              <FiTrendingUp /> {t.navForecast}
             </Link>
           </li>
           <li className="nav-item">
             <Link to="/incidents" className="nav-link">
-              <FiList /> Incidents
+              <FiList /> {t.navIncidents}
             </Link>
           </li>
           <li className="nav-item">
             <Link to="/admin/incidents" className="nav-link">
-              <FiAlertTriangle /> Admin
+              <FiAlertTriangle /> {t.navAdmin}
             </Link>
           </li>
           <li className="nav-item">
             <Link to="/admin/contacts" className="nav-link">
-              <FiSettings /> Contacts
+              <FiSettings /> {t.navContacts}
             </Link>
+          </li>
+          <li className="nav-item">
+            <button
+              type="button"
+              onClick={openPortal}
+              className="nav-link lang-portal-btn"
+              title="Change preferred language or chat with the AI Crisis Portal"
+            >
+              <FiGlobe /> {t.shortLabel} • {t.navAiPortal}
+            </button>
           </li>
           <li className="nav-item">
             <button
@@ -58,17 +78,17 @@ function Navbar({ onContactClick, role = 'eoc', onRoleChange }) {
               className={`nav-link role-toggle-btn ${role === 'public' ? 'is-public' : 'is-eoc'}`}
               title="Toggle between EOC Commander (full PII) and Public View (Do No Harm redaction)"
             >
-              <FiShield /> {role === 'public' ? 'Public (Redacted)' : 'EOC Commander'}
+              <FiShield /> {role === 'public' ? t.rolePublic : t.roleEoc}
             </button>
           </li>
           <li className="nav-item">
             <Link to="/report" className="nav-link nav-link-btn">
-              <FiPlus /> Report
+              <FiPlus /> {t.navReport}
             </Link>
           </li>
           <li className="nav-item">
             <button onClick={onContactClick} className="nav-link nav-link-btn contact-btn">
-              <FiMail /> Contact
+              <FiMail /> {t.navContact}
             </button>
           </li>
         </ul>
