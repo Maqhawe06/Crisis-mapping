@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { FiDownload, FiFileText, FiFilter, FiSearch, FiEdit, FiTrash2, FiEye } from 'react-icons/fi';
 import './IncidentsAdmin.css';
 
@@ -16,7 +16,7 @@ function IncidentsAdmin() {
   });
   const [showFilters, setShowFilters] = useState(false);
 
-  const fetchIncidents = async () => {
+  const fetchIncidents = useCallback(async () => {
     try {
       setLoading(true);
       const queryParams = new URLSearchParams();
@@ -34,11 +34,11 @@ function IncidentsAdmin() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [filters]);
 
   useEffect(() => {
     fetchIncidents();
-  }, [filters]);
+  }, [fetchIncidents]);
 
   const handleFilterChange = (e) => {
     const { name, value } = e.target;
