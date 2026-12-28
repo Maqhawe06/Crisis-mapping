@@ -29,11 +29,13 @@ function DemographicsForecast() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
-  const fetchForecast = useCallback(async () => {
+  const fetchForecast = useCallback(async (force = false) => {
     try {
       setLoading(true);
       setError(null);
-      const res = await fetch(`/api/demographics/forecast?horizon=${horizon}&scenario=${scenario}`);
+      const res = await fetch(
+        `/api/demographics/forecast?horizon=${horizon}&scenario=${scenario}${force ? '&refresh=true' : ''}`
+      );
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       setData(await res.json());
     } catch (err) {
@@ -85,7 +87,7 @@ function DemographicsForecast() {
             Live World Bank indicators + ZIMSTAT 2022 Census baselines + Open-Meteo 7-day rainfall risk joined with active crisis exposure
           </p>
         </div>
-        <button type="button" className="demo-refresh-btn" onClick={fetchForecast} disabled={loading}>
+        <button type="button" className="demo-refresh-btn" onClick={() => fetchForecast(true)} disabled={loading}>
           <FiRefreshCw /> {loading ? 'Updating...' : 'Refresh Live Feeds'}
         </button>
       </div>
