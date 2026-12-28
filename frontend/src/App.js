@@ -12,6 +12,7 @@ import Map from './pages/Map';
 import ContactsAdmin from './pages/ContactsAdmin';
 import IncidentsAdmin from './pages/IncidentsAdmin';
 import CoordinationHub from './pages/CoordinationHub';
+import DemographicsForecast from './pages/DemographicsForecast';
 import './App.css';
 
 function App() {
@@ -66,6 +67,7 @@ function App() {
                 path="/coordination"
                 element={<CoordinationHub incidents={incidents} role={role} onRefresh={fetchIncidents} />}
               />
+              <Route path="/demographics" element={<DemographicsForecast />} />
               <Route path="/incidents" element={<IncidentsList incidents={incidents} onRefresh={fetchIncidents} />} />
               <Route path="/incidents/:id" element={<IncidentDetail role={role} />} />
               <Route path="/report" element={<ReportIncident onIncidentCreated={fetchIncidents} />} />

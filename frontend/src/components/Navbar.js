@@ -1,7 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import './Navbar.css';
-import { FiMapPin, FiPlus, FiList, FiActivity, FiMail, FiSettings, FiAlertTriangle, FiLayers, FiShield, FiGlobe } from 'react-icons/fi';
+import { FiMapPin, FiPlus, FiList, FiActivity, FiMail, FiSettings, FiAlertTriangle, FiLayers, FiShield, FiGlobe, FiTrendingUp } from 'react-icons/fi';
 import { useLanguage } from '../context/LanguageContext';
 
 function Navbar({ onContactClick, role = 'eoc', onRoleChange }) {
@@ -27,6 +27,11 @@ function Navbar({ onContactClick, role = 'eoc', onRoleChange }) {
           <li className="nav-item">
             <Link to="/coordination" className="nav-link">
               <FiLayers /> {t.nav3W}
+            </Link>
+          </li>
+          <li className="nav-item">
+            <Link to="/demographics" className="nav-link">
+              <FiTrendingUp /> {t.navForecast}
             </Link>
           </li>
           <li className="nav-item">
