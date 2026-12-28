@@ -44,9 +44,7 @@
 .form-group input:focus,
 .form-group textarea:focus,
 .form-group select:focus {
-  outline: none;
   border-color: #e74c3c;
-  box-shadow: 0 0 5px rgba(231, 76, 60, 0.2);
 }
 
 .form-group textarea {

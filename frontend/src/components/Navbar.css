@@ -1,4 +1,5 @@
 .navbar {
+  --focus-ring-color: var(--focus-ring-inverse);
   background: linear-gradient(135deg, #e74c3c 0%, #c0392b 100%);
   padding: 15px 0;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
