@@ -6,14 +6,80 @@ import { FiArrowLeft, FiEdit2, FiTrash2, FiSend, FiCheckCircle, FiAlertCircle, F
 
 const STATUS_STEPS = ['reported', 'verified', 'responding', 'resolved'];
 
+const EDITABLE_FIELDS = [
+  'title',
+  'description',
+  'category',
+  'severity',
+  'status',
+  'latitude',
+  'longitude',
+  'location_name',
+  'reported_by',
+  'reporter_type',
+  'reporter_organization',
+  'reporter_contact',
+  'reporter_email',
+  'affected_people',
+  'estimated_damage',
+];
+
+function buildPatchPayload(data) {
+  const payload = {};
+  EDITABLE_FIELDS.forEach((key) => {
+    if (data[key] !== undefined && data[key] !== null) {
+      payload[key] = data[key];
+    }
+  });
+  return payload;
+}
+
+async function parseErrorResponse(response, fallbackMessage) {
+  const fieldErrors = {};
+  let message = fallbackMessage;
+
+  try {
+    const data = await response.json();
+    if (data && typeof data === 'object') {
+      if (data.message) {
+        message = data.message;
+      } else if (data.error) {
+        message = data.error;
+      }
+
+      if (data.fieldErrors && typeof data.fieldErrors === 'object') {
+        Object.assign(fieldErrors, data.fieldErrors);
+      }
+
+      if (Array.isArray(data.errors)) {
+        data.errors.forEach((err) => {
+          const field = err.field || err.path || err.param;
+          const msg = err.message || err.msg;
+          if (field && msg && !fieldErrors[field]) {
+            fieldErrors[field] = msg;
+          }
+        });
+      }
+    }
+  } catch {
+    // Non-JSON response; keep fallback message
+  }
+
+  return { message, fieldErrors };
+}
+
 function IncidentDetail({ role = 'eoc' }) {
   const { id } = useParams();
   const navigate = useNavigate();
   const [incident, setIncident] = useState(null);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
+  const [fetchError, setFetchError] = useState(null);
   const [isEditing, setIsEditing] = useState(false);
   const [formData, setFormData] = useState({});
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState(null);
+  const [fieldErrors, setFieldErrors] = useState({});
   const [statusUpdating, setStatusUpdating] = useState(false);
   const [dispatchForm, setDispatchForm] = useState({
     responder_name: '',
@@ -25,31 +91,44 @@ function IncidentDetail({ role = 'eoc' }) {
   const [dispatching, setDispatching] = useState(false);
   const [feedback, setFeedback] = useState(null);
 
-  const fetchIncident = useCallback(async () => {
-    try {
-      setLoading(true);
-      setNotFound(false);
-      const response = await fetch(`/api/incidents/${id}?role=${role}`, {
-        headers: { 'x-role': role },
-      });
-      if (!response.ok) {
-        if (response.status === 404) {
-          setNotFound(true);
-          setIncident(null);
+  const fetchIncident = useCallback(
+    async ({ silent = false } = {}) => {
+      try {
+        if (!silent) {
+          setLoading(true);
+        }
+        setFetchError(null);
+        const response = await fetch(`/api/incidents/${id}?role=${role}`, {
+          headers: { 'x-role': role },
+        });
+        if (!response.ok) {
+          if (response.status === 404) {
+            setNotFound(true);
+            setIncident(null);
+            return;
+          }
+          const parsed = await parseErrorResponse(
+            response,
+            `Failed to load incident details (HTTP ${response.status}).`
+          );
+          setFetchError(parsed.message);
           return;
         }
-        throw new Error(`HTTP ${response.status}`);
+        const data = await response.json();
+        setNotFound(false);
+        setIncident(data);
+        setFormData(data);
+      } catch (error) {
+        console.error('Error fetching incident:', error);
+        setFetchError('Unable to reach the server to load incident details. Please try again.');
+      } finally {
+        if (!silent) {
+          setLoading(false);
+        }
       }
-      const data = await response.json();
-      setIncident(data);
-      setFormData(data);
-    } catch (error) {
-      console.error('Error fetching incident:', error);
-      setNotFound(true);
-    } finally {
-      setLoading(false);
-    }
-  }, [id, role]);
+    },
+    [id, role]
+  );
 
   useEffect(() => {
     fetchIncident();
@@ -60,20 +139,64 @@ function IncidentDetail({ role = 'eoc' }) {
     setTimeout(() => setFeedback(null), 3500);
   };
 
+  const handleStartEdit = () => {
+    setFormData({ ...incident });
+    setSaveError(null);
+    setFieldErrors({});
+    setIsEditing(true);
+  };
+
+  const handleCancelEdit = () => {
+    setFormData({ ...incident });
+    setSaveError(null);
+    setFieldErrors({});
+    setIsEditing(false);
+  };
+
+  const handleEditFieldChange = (field, value) => {
+    setFormData((prev) => ({ ...prev, [field]: value }));
+    setFieldErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  };
+
   const handleSave = async () => {
+    setSaving(true);
+    setSaveError(null);
+    setFieldErrors({});
+
     try {
       const response = await fetch(`/api/incidents/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(formData),
+        body: JSON.stringify(buildPatchPayload(formData)),
       });
-      if (!response.ok) throw new Error('Update failed');
-      await fetchIncident();
+
+      if (!response.ok) {
+        const fallbackMsg =
+          response.status >= 500
+            ? 'Server error while saving changes. Your edits have been preserved — please try again.'
+            : 'Could not save changes. Please review the highlighted fields.';
+        const parsed = await parseErrorResponse(response, fallbackMsg);
+        setSaveError(parsed.message);
+        setFieldErrors(parsed.fieldErrors);
+        return;
+      }
+
+      const updated = await response.json();
+      setIncident((prev) => (prev ? { ...prev, ...updated } : updated));
+      setFormData((prev) => ({ ...prev, ...updated }));
       setIsEditing(false);
       showToast('Incident details updated.');
+      fetchIncident({ silent: true });
     } catch (error) {
       console.error('Error updating incident:', error);
-      showToast('Failed to update incident.', 'error');
+      setSaveError('Network error while saving changes. Your edits have been preserved — please try again.');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -138,7 +261,7 @@ function IncidentDetail({ role = 'eoc' }) {
 
   if (loading) return <div className="loading">Loading incident dossier...</div>;
 
-  if (notFound || !incident) {
+  if (notFound) {
     return (
       <div className="incident-detail">
         <button className="back-btn" onClick={() => navigate('/incidents')}>
@@ -157,14 +280,43 @@ function IncidentDetail({ role = 'eoc' }) {
     );
   }
 
+  if (!incident) {
+    return (
+      <div className="incident-detail">
+        <button className="back-btn" onClick={() => navigate('/incidents')}>
+          <FiArrowLeft /> Back to Incidents
+        </button>
+        <div className="not-found-card" role="alert">
+          <FiAlertCircle className="not-found-icon" />
+          <h1>Unable to Load Incident</h1>
+          <p>{fetchError || 'An unexpected error occurred while loading this incident.'}</p>
+          <div className="not-found-actions">
+            <button className="btn-primary" onClick={() => fetchIncident()}>Try Again</button>
+            <button className="btn-secondary" onClick={() => navigate('/incidents')}>Browse All Incidents</button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   const currentStepIdx = STATUS_STEPS.indexOf(incident.status);
   const hasCoords = Number.isFinite(Number(incident.latitude)) && Number.isFinite(Number(incident.longitude));
+  const editErrorList = Object.entries(fieldErrors);
 
   return (
     <div className="incident-detail">
       <button className="back-btn" onClick={() => navigate('/incidents')}>
         <FiArrowLeft /> Back to Incidents
       </button>
+
+      {fetchError && (
+        <div className="edit-error-banner" role="alert">
+          <div className="edit-error-header">
+            <FiAlertCircle />
+            <strong>{fetchError}</strong>
+          </div>
+        </div>
+      )}
 
       {feedback && (
         <div className={`detail-toast ${feedback.type}`}>
@@ -185,7 +337,7 @@ function IncidentDetail({ role = 'eoc' }) {
         <div className="actions">
           {!isEditing && (
             <>
-              <button className="btn-secondary" onClick={() => setIsEditing(true)}>
+              <button className="btn-secondary" onClick={handleStartEdit}>
                 <FiEdit2 /> Edit
               </button>
               <button className="btn-danger" onClick={handleDelete}>
@@ -219,17 +371,42 @@ function IncidentDetail({ role = 'eoc' }) {
 
       {isEditing ? (
         <div className="edit-form">
+          {saveError && (
+            <div className="edit-error-banner" role="alert">
+              <div className="edit-error-header">
+                <FiAlertCircle />
+                <strong>{saveError}</strong>
+              </div>
+              {editErrorList.length > 0 && (
+                <ul className="edit-error-list">
+                  {editErrorList.map(([field, msg]) => (
+                    <li key={field}>{msg}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
           <div className="form-group">
-            <label>Title</label>
+            <label htmlFor="edit-title">Title</label>
             <input
-              value={formData.title || ''}
-              onChange={(e) => setFormData({ ...formData, title: e.target.value })}
+              id="edit-title"
+              value={formData.title ?? ''}
+              onChange={(e) => handleEditFieldChange('title', e.target.value)}
+              className={fieldErrors.title ? 'input-error' : ''}
+              aria-invalid={Boolean(fieldErrors.title)}
             />
+            {fieldErrors.title && <span className="field-error">{fieldErrors.title}</span>}
           </div>
           <div className="form-row">
             <div className="form-group">
-              <label>Category</label>
-              <select value={formData.category || 'other'} onChange={(e) => setFormData({ ...formData, category: e.target.value })}>
+              <label htmlFor="edit-category">Category</label>
+              <select
+                id="edit-category"
+                value={formData.category || 'other'}
+                onChange={(e) => handleEditFieldChange('category', e.target.value)}
+                className={fieldErrors.category ? 'input-error' : ''}
+                aria-invalid={Boolean(fieldErrors.category)}
+              >
                 <option value="flood">Flood</option>
                 <option value="earthquake">Earthquake</option>
                 <option value="fire">Fire</option>
@@ -239,46 +416,84 @@ function IncidentDetail({ role = 'eoc' }) {
                 <option value="infrastructure">Infrastructure</option>
                 <option value="other">Other</option>
               </select>
+              {fieldErrors.category && <span className="field-error">{fieldErrors.category}</span>}
             </div>
             <div className="form-group">
-              <label>Severity</label>
-              <select value={formData.severity || 'medium'} onChange={(e) => setFormData({ ...formData, severity: e.target.value })}>
+              <label htmlFor="edit-severity">Severity</label>
+              <select
+                id="edit-severity"
+                value={formData.severity || 'medium'}
+                onChange={(e) => handleEditFieldChange('severity', e.target.value)}
+                className={fieldErrors.severity ? 'input-error' : ''}
+                aria-invalid={Boolean(fieldErrors.severity)}
+              >
                 <option value="low">Low</option>
                 <option value="medium">Medium</option>
                 <option value="high">High</option>
                 <option value="critical">Critical</option>
               </select>
+              {fieldErrors.severity && <span className="field-error">{fieldErrors.severity}</span>}
             </div>
             <div className="form-group">
-              <label>Status</label>
-              <select value={formData.status || 'reported'} onChange={(e) => setFormData({ ...formData, status: e.target.value })}>
+              <label htmlFor="edit-status">Status</label>
+              <select
+                id="edit-status"
+                value={formData.status || 'reported'}
+                onChange={(e) => handleEditFieldChange('status', e.target.value)}
+                className={fieldErrors.status ? 'input-error' : ''}
+                aria-invalid={Boolean(fieldErrors.status)}
+              >
                 <option value="reported">Reported</option>
                 <option value="verified">Verified</option>
                 <option value="responding">Responding</option>
                 <option value="resolved">Resolved</option>
               </select>
+              {fieldErrors.status && <span className="field-error">{fieldErrors.status}</span>}
             </div>
           </div>
           <div className="form-group">
-            <label>Description</label>
+            <label htmlFor="edit-description">Description</label>
             <textarea
-              value={formData.description || ''}
-              onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+              id="edit-description"
+              value={formData.description ?? ''}
+              onChange={(e) => handleEditFieldChange('description', e.target.value)}
             />
           </div>
           <div className="form-row">
             <div className="form-group">
-              <label>Latitude</label>
-              <input type="number" step="0.00001" value={formData.latitude ?? ''} onChange={(e) => setFormData({ ...formData, latitude: e.target.value })} />
+              <label htmlFor="edit-latitude">Latitude</label>
+              <input
+                id="edit-latitude"
+                type="number"
+                step="0.00001"
+                value={formData.latitude ?? ''}
+                onChange={(e) => handleEditFieldChange('latitude', e.target.value)}
+                className={fieldErrors.latitude ? 'input-error' : ''}
+                aria-invalid={Boolean(fieldErrors.latitude)}
+              />
+              {fieldErrors.latitude && <span className="field-error">{fieldErrors.latitude}</span>}
             </div>
             <div className="form-group">
-              <label>Longitude</label>
-              <input type="number" step="0.00001" value={formData.longitude ?? ''} onChange={(e) => setFormData({ ...formData, longitude: e.target.value })} />
+              <label htmlFor="edit-longitude">Longitude</label>
+              <input
+                id="edit-longitude"
+                type="number"
+                step="0.00001"
+                value={formData.longitude ?? ''}
+                onChange={(e) => handleEditFieldChange('longitude', e.target.value)}
+                className={fieldErrors.longitude ? 'input-error' : ''}
+                aria-invalid={Boolean(fieldErrors.longitude)}
+              />
+              {fieldErrors.longitude && <span className="field-error">{fieldErrors.longitude}</span>}
             </div>
           </div>
           <div className="form-row">
-            <button className="btn-primary" onClick={handleSave}>Save Changes</button>
-            <button className="btn-secondary" onClick={() => setIsEditing(false)}>Cancel</button>
+            <button type="button" className="btn-primary" onClick={handleSave} disabled={saving}>
+              {saving ? 'Saving...' : 'Save Changes'}
+            </button>
+            <button type="button" className="btn-secondary" onClick={handleCancelEdit} disabled={saving}>
+              Cancel
+            </button>
           </div>
         </div>
       ) : (
