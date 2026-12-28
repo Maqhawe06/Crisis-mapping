@@ -10,6 +10,29 @@ import { trackOutcome } from '../utils/analytics';
 const SAMPLE_WHATSAPP =
   'URGENT: Flash flood near Tsholotsho bridge, 65 families stranded including 48 children, 35 women and 11 elderly. Need rescue boats and blankets immediately.';
 
+const FIELD_LABELS = {
+  title: 'Incident Title',
+  category: 'Category',
+  severity: 'Severity',
+  latitude: 'Latitude',
+  longitude: 'Longitude',
+  location_name: 'Location Name',
+  reported_by: 'Reported By',
+  reporter_type: 'Reporter Type',
+  reporter_contact: 'Contact Number',
+  reporter_email: 'Email',
+};
+
+function formatValidationError(err) {
+  const field = err.path || err.param;
+  const label = field ? (FIELD_LABELS[field] || field.replace(/_/g, ' ')) : null;
+  const msg = typeof err.msg === 'string' && err.msg.trim() ? err.msg.trim() : 'Invalid value';
+  if (label && !msg.toLowerCase().includes(label.toLowerCase())) {
+    return `${label}: ${msg}`;
+  }
+  return msg;
+}
+
 function ReportIncident({ onIncidentCreated }) {
   const navigate = useNavigate();
   const [formData, setFormData] = useState({
@@ -34,6 +57,7 @@ function ReportIncident({ onIncidentCreated }) {
     source_channel: 'web',
   });
   const [loading, setLoading] = useState(false);
+  const [submitError, setSubmitError] = useState(null);
   const [photoFile, setPhotoFile] = useState(null);
   const [showMap, setShowMap] = useState(false);
 
@@ -76,10 +100,22 @@ function ReportIncident({ onIncidentCreated }) {
 
   const handleChange = (e) => {
     const { name, value, type } = e.target;
-    setFormData({
-      ...formData,
-      [name]: type === 'number' ? (value === '' ? 0 : parseFloat(value)) : value,
-    });
+    if (type === 'number') {
+      if (value === '') {
+        setFormData((prev) => ({ ...prev, [name]: '' }));
+        return;
+      }
+      const parsed = Number(value);
+      setFormData((prev) => ({
+        ...prev,
+        [name]: Number.isNaN(parsed) ? '' : parsed,
+      }));
+      return;
+    }
+    setFormData((prev) => ({
+      ...prev,
+      [name]: value,
+    }));
   };
 
   const handleFileChange = (e) => {
@@ -180,6 +216,7 @@ function ReportIncident({ onIncidentCreated }) {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setLoading(true);
+    setSubmitError(null);
 
     if (effectivelyOffline) {
       enqueueOfflineReport(formData);
@@ -193,7 +230,10 @@ function ReportIncident({ onIncidentCreated }) {
     try {
       const formDataToSend = new FormData();
       Object.keys(formData).forEach((key) => {
-        formDataToSend.append(key, formData[key]);
+        const value = formData[key];
+        if (value !== undefined && value !== null && !(typeof value === 'number' && Number.isNaN(value))) {
+          formDataToSend.append(key, value);
+        }
       });
       if (photoFile) {
         formDataToSend.append('photo', photoFile);
@@ -211,14 +251,44 @@ function ReportIncident({ onIncidentCreated }) {
         });
         if (onIncidentCreated) onIncidentCreated();
         navigate('/incidents');
+        return;
+      }
+
+      let errorData = null;
+      try {
+        errorData = await response.json();
+      } catch {
+        errorData = null;
+      }
+
+      if (Array.isArray(errorData?.errors) && errorData.errors.length > 0) {
+        setSubmitError({
+          message: 'Please review and fix the following fields before submitting:',
+          details: errorData.errors.map(formatValidationError),
+        });
+      } else if (response.status >= 500) {
+        setSubmitError({
+          message: 'The server could not save your report right now. Your inputs have been preserved — please try submitting again in a moment.',
+          details: [],
+        });
       } else {
-        throw new Error('Submission rejected by server');
+        const apiMessage =
+          typeof errorData?.error === 'string' && errorData.error.trim()
+            ? errorData.error.trim()
+            : typeof errorData?.message === 'string' && errorData.message.trim()
+              ? errorData.message.trim()
+              : 'Unable to submit your report. Please check your entries and try again.';
+        setSubmitError({
+          message: apiMessage,
+          details: [],
+        });
       }
     } catch (error) {
-      console.error('Network error — queuing offline:', error);
-      enqueueOfflineReport(formData);
-      setQueuedReports(getOfflineQueue());
-      setParseNotice('Network unreachable — report safely queued offline and will sync automatically.');
+      console.error('Network error submitting incident:', error);
+      setSubmitError({
+        message: 'Unable to reach the server. Your inputs have been preserved — please check your connection and try again, or enable Offline Queue Mode to save locally.',
+        details: [],
+      });
     } finally {
       setLoading(false);
     }
@@ -543,6 +613,19 @@ function ReportIncident({ onIncidentCreated }) {
           <label>Photo (Optional)</label>
           <input type="file" onChange={handleFileChange} accept="image/*" />
         </div>
+
+        {submitError && (
+          <div className="form-error-alert" role="alert">
+            <p className="form-error-title">{submitError.message}</p>
+            {submitError.details && submitError.details.length > 0 && (
+              <ul className="form-error-list">
+                {submitError.details.map((detail, index) => (
+                  <li key={`${detail}-${index}`}>{detail}</li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
 
         <div className="form-actions">
           <button type="submit" className="btn-primary" disabled={loading}>

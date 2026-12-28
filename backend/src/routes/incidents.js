@@ -11,6 +11,18 @@ const PDFDocument = require('pdfkit');
 // Setup multer for file uploads
 const upload = multer({ dest: path.join(__dirname, '../../uploads/') });
 
+// Helper to safely remove an uploaded temporary file
+async function cleanupUploadedFile(file) {
+  if (!file || !file.path) return;
+  try {
+    await fs.promises.unlink(file.path);
+  } catch (unlinkErr) {
+    if (unlinkErr.code !== 'ENOENT') {
+      console.error('Failed to clean up uploaded file:', unlinkErr.message);
+    }
+  }
+}
+
 // Validation middleware
 const validateIncident = [
   body('title').trim().notEmpty().withMessage('Title is required'),
@@ -20,9 +32,9 @@ const validateIncident = [
   body('longitude').isFloat({ min: -180, max: 180 }),
   body('location_name').trim().notEmpty(),
   body('reported_by').trim().notEmpty(),
-  body('reporter_type').optional().isIn(['individual', 'organization', 'emergency', 'government', 'media', 'other']),
-  body('reporter_contact').optional({ checkFalsy: true }).isLength({ max: 20 }),
-  body('reporter_email').optional({ checkFalsy: true }).isEmail(),
+  body('reporter_type').optional({ values: 'falsy' }).isIn(['individual', 'organization', 'emergency', 'government', 'media', 'other']),
+  body('reporter_contact').optional({ values: 'falsy' }).isLength({ max: 20 }),
+  body('reporter_email').optional({ values: 'falsy' }).isEmail(),
 ];
 
 // "Do No Harm" privacy redaction for public/unauthenticated views
@@ -470,9 +482,11 @@ router.get('/:id', async (req, res) => {
 router.post('/', upload.single('photo'), validateIncident, async (req, res) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) {
+    await cleanupUploadedFile(req.file);
     return res.status(400).json({ errors: errors.array() });
   }
 
+  let incidentInserted = false;
   try {
     const {
       title, description, category, severity, latitude, longitude, location_name,
@@ -498,6 +512,7 @@ router.post('/', upload.single('photo'), validateIncident, async (req, res) => {
         estimated_damage, source_channel || 'web'
       ]
     );
+    incidentInserted = true;
 
     // Log activity
     await pool.query(
@@ -507,6 +522,9 @@ router.post('/', upload.single('photo'), validateIncident, async (req, res) => {
 
     res.status(201).json(result.rows[0]);
   } catch (err) {
+    if (!incidentInserted) {
+      await cleanupUploadedFile(req.file);
+    }
     res.status(500).json({ error: err.message });
   }
 });
