@@ -6,6 +6,7 @@ import Map from './Map';
 import { reverseGeocode, formatAddress } from '../utils/geocoding';
 import { getOfflineQueue, enqueueOfflineReport, syncOfflineQueue } from '../utils/offlineQueue';
 import { trackOutcome } from '../utils/analytics';
+import { FormField, FormSelect, FormTextarea, FormAlert } from '../components/forms';
 
 const SAMPLE_WHATSAPP =
   'URGENT: Flash flood near Tsholotsho bridge, 65 families stranded including 48 children, 35 women and 11 elderly. Need rescue boats and blankets immediately.';
@@ -36,6 +37,8 @@ function ReportIncident({ onIncidentCreated }) {
   const [loading, setLoading] = useState(false);
   const [photoFile, setPhotoFile] = useState(null);
   const [showMap, setShowMap] = useState(false);
+  const [submitError, setSubmitError] = useState('');
+  const [fieldErrors, setFieldErrors] = useState({});
 
   // WhatsApp / SMS Quick-Ingest state
   const [rawMessage, setRawMessage] = useState('');
@@ -76,10 +79,20 @@ function ReportIncident({ onIncidentCreated }) {
 
   const handleChange = (e) => {
     const { name, value, type } = e.target;
-    setFormData({
-      ...formData,
-      [name]: type === 'number' ? (value === '' ? 0 : parseFloat(value)) : value,
-    });
+    setFormData((prev) => ({
+      ...prev,
+      [name]: type === 'number' ? (value === '' ? '' : parseFloat(value)) : value,
+    }));
+    if (fieldErrors[name]) {
+      setFieldErrors((prev) => {
+        const next = { ...prev };
+        delete next[name];
+        return next;
+      });
+    }
+    if (submitError) {
+      setSubmitError('');
+    }
   };
 
   const handleFileChange = (e) => {
@@ -177,8 +190,53 @@ function ReportIncident({ onIncidentCreated }) {
 
   const effectivelyOffline = !isOnline || simulateOffline;
 
+  const validateForm = () => {
+    const errors = {};
+    if (!formData.title || !formData.title.trim()) {
+      errors.title = 'Incident title is required.';
+    }
+    if (!formData.category) {
+      errors.category = 'Category is required.';
+    }
+    if (!formData.severity) {
+      errors.severity = 'Severity is required.';
+    }
+    if (!formData.location_name || !formData.location_name.trim()) {
+      errors.location_name = 'Location name is required.';
+    }
+    if (formData.latitude === '' || Number.isNaN(Number(formData.latitude))) {
+      errors.latitude = 'Valid latitude is required.';
+    }
+    if (formData.longitude === '' || Number.isNaN(Number(formData.longitude))) {
+      errors.longitude = 'Valid longitude is required.';
+    }
+    if (!formData.reporter_type) {
+      errors.reporter_type = 'Reporter type is required.';
+    }
+    if (!formData.reported_by || !formData.reported_by.trim()) {
+      errors.reported_by = 'Reporter name is required.';
+    }
+    if (
+      formData.reporter_email &&
+      formData.reporter_email.trim() &&
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.reporter_email.trim())
+    ) {
+      errors.reporter_email = 'Please enter a valid email address.';
+    }
+    return errors;
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
+    const errors = validateForm();
+    if (Object.keys(errors).length > 0) {
+      setFieldErrors(errors);
+      setSubmitError('Please fix the highlighted fields before submitting.');
+      return;
+    }
+
+    setFieldErrors({});
+    setSubmitError('');
     setLoading(true);
 
     if (effectivelyOffline) {
@@ -193,7 +251,8 @@ function ReportIncident({ onIncidentCreated }) {
     try {
       const formDataToSend = new FormData();
       Object.keys(formData).forEach((key) => {
-        formDataToSend.append(key, formData[key]);
+        const val = formData[key];
+        formDataToSend.append(key, val === '' && key.startsWith('affected_') ? 0 : val);
       });
       if (photoFile) {
         formDataToSend.append('photo', photoFile);
@@ -212,12 +271,22 @@ function ReportIncident({ onIncidentCreated }) {
         if (onIncidentCreated) onIncidentCreated();
         navigate('/incidents');
       } else {
-        throw new Error('Submission rejected by server');
+        let errorMessage = `Failed to submit incident report (HTTP ${response.status}).`;
+        try {
+          const errorData = await response.json();
+          if (errorData && (errorData.error || errorData.message)) {
+            errorMessage = errorData.error || errorData.message;
+          }
+        } catch (_parseErr) {
+          // Keep default errorMessage when response is not JSON
+        }
+        setSubmitError(errorMessage);
       }
     } catch (error) {
       console.error('Network error — queuing offline:', error);
       enqueueOfflineReport(formData);
       setQueuedReports(getOfflineQueue());
+      setSubmitError('Network unreachable — report saved to the offline queue and will sync automatically.');
       setParseNotice('Network unreachable — report safely queued offline and will sync automatically.');
     } finally {
       setLoading(false);
@@ -278,7 +347,10 @@ function ReportIncident({ onIncidentCreated }) {
           </button>
         </div>
         <div className="ingest-body">
-          <textarea
+          <FormTextarea
+            label="WhatsApp or SMS alert message"
+            visuallyHiddenLabel
+            wrapperClassName="ingest-textarea-wrapper"
             rows="2"
             value={rawMessage}
             onChange={(e) => setRawMessage(e.target.value)}
@@ -293,96 +365,100 @@ function ReportIncident({ onIncidentCreated }) {
             {parsing ? 'Parsing...' : 'Parse & Auto-Fill Form'}
           </button>
         </div>
-        {parseNotice && <div className="parse-notice">{parseNotice}</div>}
+        {parseNotice && <div className="parse-notice" role="status" aria-live="polite">{parseNotice}</div>}
       </div>
 
-      <form onSubmit={handleSubmit} className="report-form">
-        <div className="form-group">
-          <label>Incident Title *</label>
-          <input
-            type="text"
-            name="title"
-            value={formData.title}
-            onChange={handleChange}
-            placeholder="Brief description of the incident"
-            required
-          />
-        </div>
+      <form onSubmit={handleSubmit} className="report-form" noValidate>
+        <FormField
+          label="Incident Title"
+          type="text"
+          name="title"
+          value={formData.title}
+          onChange={handleChange}
+          placeholder="Brief description of the incident"
+          required
+          error={fieldErrors.title}
+        />
 
         <div className="form-row">
-          <div className="form-group">
-            <label>Category *</label>
-            <select name="category" value={formData.category} onChange={handleChange} required>
-              <option value="flood">Flood</option>
-              <option value="earthquake">Earthquake</option>
-              <option value="fire">Fire</option>
-              <option value="conflict">Conflict</option>
-              <option value="displacement">Displacement</option>
-              <option value="disease">Disease</option>
-              <option value="infrastructure">Infrastructure</option>
-              <option value="other">Other</option>
-            </select>
-          </div>
-
-          <div className="form-group">
-            <label>Severity *</label>
-            <select name="severity" value={formData.severity} onChange={handleChange} required>
-              <option value="low">Low</option>
-              <option value="medium">Medium</option>
-              <option value="high">High</option>
-              <option value="critical">Critical</option>
-            </select>
-          </div>
-        </div>
-
-        <div className="form-group">
-          <label>Description</label>
-          <textarea
-            name="description"
-            value={formData.description}
+          <FormSelect
+            label="Category"
+            name="category"
+            value={formData.category}
             onChange={handleChange}
-            placeholder="Provide detailed information about the incident"
-            rows="4"
-          />
-        </div>
-
-        <div className="form-group">
-          <label>Location Name *</label>
-          <input
-            type="text"
-            name="location_name"
-            value={formData.location_name}
-            onChange={handleChange}
-            placeholder="e.g., Cowdray Park, Bulawayo"
             required
-          />
+            error={fieldErrors.category}
+          >
+            <option value="flood">Flood</option>
+            <option value="earthquake">Earthquake</option>
+            <option value="fire">Fire</option>
+            <option value="conflict">Conflict</option>
+            <option value="displacement">Displacement</option>
+            <option value="disease">Disease</option>
+            <option value="infrastructure">Infrastructure</option>
+            <option value="other">Other</option>
+          </FormSelect>
+
+          <FormSelect
+            label="Severity"
+            name="severity"
+            value={formData.severity}
+            onChange={handleChange}
+            required
+            error={fieldErrors.severity}
+          >
+            <option value="low">Low</option>
+            <option value="medium">Medium</option>
+            <option value="high">High</option>
+            <option value="critical">Critical</option>
+          </FormSelect>
         </div>
 
-        <div className="location-section">
-          <h3><FiMapPin /> Location Coordinates</h3>
+        <FormTextarea
+          label="Description"
+          name="description"
+          value={formData.description}
+          onChange={handleChange}
+          placeholder="Provide detailed information about the incident"
+          rows="4"
+        />
+
+        <FormField
+          label="Location Name"
+          type="text"
+          name="location_name"
+          value={formData.location_name}
+          onChange={handleChange}
+          placeholder="e.g., Cowdray Park, Bulawayo"
+          required
+          error={fieldErrors.location_name}
+        />
+
+        <fieldset className="form-fieldset location-section">
+          <legend className="form-fieldset-legend">
+            <FiMapPin aria-hidden="true" /> Location Coordinates
+          </legend>
           <div className="form-row">
-            <div className="form-group">
-              <label>Latitude *</label>
-              <input
-                type="number"
-                name="latitude"
-                step="0.00001"
-                value={formData.latitude}
-                onChange={handleChange}
-                required
-              />
-            </div>
-            <div className="form-group">
-              <label>Longitude *</label>
-              <input
-                type="number"
-                name="longitude"
-                step="0.00001"
-                value={formData.longitude}
-                onChange={handleChange}
-                required
-              />
-            </div>
+            <FormField
+              label="Latitude"
+              type="number"
+              name="latitude"
+              step="0.00001"
+              value={formData.latitude}
+              onChange={handleChange}
+              required
+              error={fieldErrors.latitude}
+            />
+            <FormField
+              label="Longitude"
+              type="number"
+              name="longitude"
+              step="0.00001"
+              value={formData.longitude}
+              onChange={handleChange}
+              required
+              error={fieldErrors.longitude}
+            />
           </div>
           <div className="location-buttons">
             <button type="button" className="btn-secondary" onClick={handleGetLocation}>
@@ -405,144 +481,146 @@ function ReportIncident({ onIncidentCreated }) {
               </div>
             </div>
           )}
-        </div>
+        </fieldset>
 
         {/* SADD Humanitarian Impact Section */}
-        <div className="sadd-section">
-          <h3><FiUsers /> Affected Population & SADD Breakdown (UN / Donor Standard)</h3>
+        <fieldset className="form-fieldset sadd-section">
+          <legend className="form-fieldset-legend">
+            <FiUsers aria-hidden="true" /> Affected Population & SADD Breakdown (UN / Donor Standard)
+          </legend>
           <div className="form-row">
-            <div className="form-group">
-              <label>Total Affected</label>
-              <input
-                type="number"
-                min="0"
-                name="affected_people"
-                value={formData.affected_people}
-                onChange={handleChange}
-              />
-            </div>
-            <div className="form-group">
-              <label>Women</label>
-              <input
-                type="number"
-                min="0"
-                name="affected_women"
-                value={formData.affected_women}
-                onChange={handleChange}
-              />
-            </div>
-            <div className="form-group">
-              <label>Children (&lt;18)</label>
-              <input
-                type="number"
-                min="0"
-                name="affected_children"
-                value={formData.affected_children}
-                onChange={handleChange}
-              />
-            </div>
-            <div className="form-group">
-              <label>Elderly (60+)</label>
-              <input
-                type="number"
-                min="0"
-                name="affected_elderly"
-                value={formData.affected_elderly}
-                onChange={handleChange}
-              />
-            </div>
-            <div className="form-group">
-              <label>Persons w/ Disabilities</label>
-              <input
-                type="number"
-                min="0"
-                name="affected_disabilities"
-                value={formData.affected_disabilities}
-                onChange={handleChange}
-              />
-            </div>
-          </div>
-          <div className="form-group" style={{ marginTop: '12px' }}>
-            <label>Estimated Damage</label>
-            <input
-              type="text"
-              name="estimated_damage"
-              value={formData.estimated_damage}
+            <FormField
+              label="Total Affected"
+              type="number"
+              min="0"
+              name="affected_people"
+              value={formData.affected_people}
               onChange={handleChange}
-              placeholder="e.g., $45,000 — Moderate structural damage"
+            />
+            <FormField
+              label="Women"
+              type="number"
+              min="0"
+              name="affected_women"
+              value={formData.affected_women}
+              onChange={handleChange}
+            />
+            <FormField
+              label="Children (<18)"
+              type="number"
+              min="0"
+              name="affected_children"
+              value={formData.affected_children}
+              onChange={handleChange}
+            />
+            <FormField
+              label="Elderly (60+)"
+              type="number"
+              min="0"
+              name="affected_elderly"
+              value={formData.affected_elderly}
+              onChange={handleChange}
+            />
+            <FormField
+              label="Persons w/ Disabilities"
+              type="number"
+              min="0"
+              name="affected_disabilities"
+              value={formData.affected_disabilities}
+              onChange={handleChange}
             />
           </div>
-        </div>
+          <FormField
+            label="Estimated Damage"
+            wrapperStyle={{ marginTop: '12px' }}
+            type="text"
+            name="estimated_damage"
+            value={formData.estimated_damage}
+            onChange={handleChange}
+            placeholder="e.g., $45,000 — Moderate structural damage"
+          />
+        </fieldset>
 
-        <div className="reporter-section">
-          <h3><FiUser /> Reporter Information</h3>
+        <fieldset className="form-fieldset reporter-section">
+          <legend className="form-fieldset-legend">
+            <FiUser aria-hidden="true" /> Reporter Information
+          </legend>
 
-          <div className="form-group">
-            <label>Reporter Type *</label>
-            <select name="reporter_type" value={formData.reporter_type} onChange={handleChange} required>
-              <option value="individual">Individual Citizen</option>
-              <option value="organization">Organization/NGO</option>
-              <option value="emergency">Emergency Services</option>
-              <option value="government">Government Official</option>
-              <option value="media">Media</option>
-              <option value="other">Other</option>
-            </select>
-          </div>
+          <FormSelect
+            label="Reporter Type"
+            name="reporter_type"
+            value={formData.reporter_type}
+            onChange={handleChange}
+            required
+            error={fieldErrors.reporter_type}
+          >
+            <option value="individual">Individual Citizen</option>
+            <option value="organization">Organization/NGO</option>
+            <option value="emergency">Emergency Services</option>
+            <option value="government">Government Official</option>
+            <option value="media">Media</option>
+            <option value="other">Other</option>
+          </FormSelect>
 
           <div className="form-row">
-            <div className="form-group">
-              <label>Reported By *</label>
-              <input
-                type="text"
-                name="reported_by"
-                value={formData.reported_by}
-                onChange={handleChange}
-                placeholder="Your full name"
-                required
-              />
-            </div>
+            <FormField
+              label="Reported By"
+              type="text"
+              name="reported_by"
+              autoComplete="name"
+              value={formData.reported_by}
+              onChange={handleChange}
+              placeholder="Your full name"
+              required
+              error={fieldErrors.reported_by}
+            />
             {(formData.reporter_type === 'organization' || formData.reporter_type === 'emergency' || formData.reporter_type === 'government') && (
-              <div className="form-group">
-                <label>Organization</label>
-                <input
-                  type="text"
-                  name="reporter_organization"
-                  value={formData.reporter_organization}
-                  onChange={handleChange}
-                  placeholder="Organization name"
-                />
-              </div>
+              <FormField
+                label="Organization"
+                type="text"
+                name="reporter_organization"
+                autoComplete="organization"
+                value={formData.reporter_organization}
+                onChange={handleChange}
+                placeholder="Organization name"
+              />
             )}
           </div>
 
           <div className="form-row">
-            <div className="form-group">
-              <label><FiPhone /> Contact Number</label>
-              <input
-                type="tel"
-                name="reporter_contact"
-                value={formData.reporter_contact}
-                onChange={handleChange}
-                placeholder="+263 77 XXX XXXX"
-              />
-            </div>
-            <div className="form-group">
-              <label><FiMail /> Email</label>
-              <input
-                type="email"
-                name="reporter_email"
-                value={formData.reporter_email}
-                onChange={handleChange}
-                placeholder="your.email@example.com"
-              />
-            </div>
+            <FormField
+              label="Contact Number"
+              labelIcon={<FiPhone />}
+              type="tel"
+              name="reporter_contact"
+              autoComplete="tel"
+              value={formData.reporter_contact}
+              onChange={handleChange}
+              placeholder="+263 77 XXX XXXX"
+            />
+            <FormField
+              label="Email"
+              labelIcon={<FiMail />}
+              type="email"
+              name="reporter_email"
+              autoComplete="email"
+              value={formData.reporter_email}
+              onChange={handleChange}
+              placeholder="your.email@example.com"
+              error={fieldErrors.reporter_email}
+            />
           </div>
-        </div>
+        </fieldset>
 
-        <div className="form-group">
-          <label>Photo (Optional)</label>
-          <input type="file" onChange={handleFileChange} accept="image/*" />
-        </div>
+        <FormField
+          label="Photo (Optional)"
+          type="file"
+          name="photo"
+          onChange={handleFileChange}
+          accept="image/*"
+        />
+
+        <FormAlert message={submitError} />
 
         <div className="form-actions">
           <button type="submit" className="btn-primary" disabled={loading}>

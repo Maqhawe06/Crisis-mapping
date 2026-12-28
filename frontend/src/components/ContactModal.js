@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import './ContactModal.css';
 import { FiX, FiMail, FiUser, FiCheck } from 'react-icons/fi';
+import { FormField, FormSelect, FormAlert } from './forms';
 
 function ContactModal({ isOpen, onClose, onSuccess }) {
   const [formData, setFormData] = useState({
@@ -34,7 +35,12 @@ function ContactModal({ isOpen, onClose, onSuccess }) {
         body: JSON.stringify(formData),
       });
 
-      const data = await response.json();
+      let data = {};
+      try {
+        data = await response.json();
+      } catch (_parseErr) {
+        data = {};
+      }
 
       if (response.ok) {
         setSuccess(true);
@@ -64,16 +70,21 @@ function ContactModal({ isOpen, onClose, onSuccess }) {
     <div className="modal-overlay" onClick={onClose}>
       <div className="modal-content" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
-          <h2><FiMail /> Stay Informed</h2>
-          <button className="close-button" onClick={onClose}>
-            <FiX />
+          <h2><FiMail aria-hidden="true" /> Stay Informed</h2>
+          <button
+            type="button"
+            className="close-button"
+            onClick={onClose}
+            aria-label="Close modal"
+          >
+            <FiX aria-hidden="true" />
           </button>
         </div>
 
         <div className="modal-body">
           {success ? (
             <div className="success-message">
-              <FiCheck className="success-icon" />
+              <FiCheck className="success-icon" aria-hidden="true" />
               <h3>Thank you for registering!</h3>
               <p>You will receive updates about crisis situations in your area.</p>
             </div>
@@ -84,41 +95,43 @@ function ContactModal({ isOpen, onClose, onSuccess }) {
               </p>
 
               <form onSubmit={handleSubmit} className="contact-form">
-                <div className="form-group">
-                  <label><FiUser /> Full Name *</label>
-                  <input
-                    type="text"
-                    name="name"
-                    value={formData.name}
-                    onChange={handleChange}
-                    placeholder="Enter your full name"
-                    required
-                  />
-                </div>
+                <FormField
+                  label="Full Name"
+                  labelIcon={<FiUser />}
+                  type="text"
+                  name="name"
+                  autoComplete="name"
+                  value={formData.name}
+                  onChange={handleChange}
+                  placeholder="Enter your full name"
+                  required
+                />
 
-                <div className="form-group">
-                  <label><FiMail /> Email Address *</label>
-                  <input
-                    type="email"
-                    name="email"
-                    value={formData.email}
-                    onChange={handleChange}
-                    placeholder="your.email@example.com"
-                    required
-                  />
-                </div>
+                <FormField
+                  label="Email Address"
+                  labelIcon={<FiMail />}
+                  type="email"
+                  name="email"
+                  autoComplete="email"
+                  value={formData.email}
+                  onChange={handleChange}
+                  placeholder="your.email@example.com"
+                  required
+                />
 
-                <div className="form-group">
-                  <label>Subscription Type</label>
-                  <select name="subscription_type" value={formData.subscription_type} onChange={handleChange}>
-                    <option value="newsletter">Newsletter Updates</option>
-                    <option value="alerts">Emergency Alerts Only</option>
-                    <option value="updates">Response Updates</option>
-                    <option value="all">All Communications</option>
-                  </select>
-                </div>
+                <FormSelect
+                  label="Subscription Type"
+                  name="subscription_type"
+                  value={formData.subscription_type}
+                  onChange={handleChange}
+                >
+                  <option value="newsletter">Newsletter Updates</option>
+                  <option value="alerts">Emergency Alerts Only</option>
+                  <option value="updates">Response Updates</option>
+                  <option value="all">All Communications</option>
+                </FormSelect>
 
-                {error && <div className="error-message">{error}</div>}
+                <FormAlert message={error} />
 
                 <div className="form-actions">
                   <button type="button" className="btn-secondary" onClick={onClose}>
