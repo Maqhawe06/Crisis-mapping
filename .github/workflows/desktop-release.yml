@@ -1,0 +1,191 @@
+name: Desktop Windows Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    name: Build Windows NSIS & Portable Installers
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+            desktop/package-lock.json
+
+      - name: Install locked dependencies
+        shell: pwsh
+        run: |
+          npm --prefix backend ci --omit=dev
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm --prefix frontend ci
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm --prefix desktop ci
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build frontend and package Windows installers
+        shell: pwsh
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          if ($env:EVENT_NAME -eq 'push' -and $env:RELEASE_TAG -match '^v([0-9]+\.[0-9]+\.[0-9]+([-.+][0-9A-Za-z.-]+)?)$') {
+            $releaseVersion = $Matches[1]
+            & npm --prefix desktop run build '--' --win "-c.extraMetadata.version=$releaseVersion"
+          } else {
+            & npm --prefix desktop run build '--' --win
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Verify bundled backend contents and exclusions
+        shell: pwsh
+        run: |
+          $bundledBackend = Join-Path "desktop" "dist\win-unpacked\resources\backend"
+          if (-not (Test-Path (Join-Path $bundledBackend "src\index.js"))) {
+            throw "Bundled backend entrypoint missing at $bundledBackend\src\index.js"
+          }
+          if (-not (Test-Path (Join-Path $bundledBackend "node_modules"))) {
+            throw "Bundled backend node_modules missing at $bundledBackend\node_modules"
+          }
+          $forbidden = Get-ChildItem -Path $bundledBackend -Recurse -Force | Where-Object {
+            $_.Name -like '*.db' -or $_.Name -like '*.db-*' -or $_.Name -eq '.env' -or $_.Name -like '.env.*'
+          }
+          if ($forbidden) {
+            $forbidden | ForEach-Object { Write-Error "Forbidden file bundled: $($_.FullName)" }
+            exit 1
+          }
+
+      - name: Stage release artifacts and generate verified SHA256SUMS.txt
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "release-artifacts" | Out-Null
+
+          $nsisInstallers = @(Get-ChildItem -Path "desktop\dist" -Filter "Crisis-Mapping-Setup-*.exe" -File)
+          $portableExes = @(Get-ChildItem -Path "desktop\dist" -Filter "Crisis-Mapping-Portable-*.exe" -File)
+
+          if ($nsisInstallers.Count -ne 1) {
+            throw "Expected exactly 1 NSIS installer, found $($nsisInstallers.Count)"
+          }
+          if ($portableExes.Count -ne 1) {
+            throw "Expected exactly 1 portable executable, found $($portableExes.Count)"
+          }
+
+          foreach ($file in @($nsisInstallers + $portableExes)) {
+            Copy-Item -Path $file.FullName -Destination (Join-Path "release-artifacts" $file.Name) -Force
+          }
+
+          $checksumLines = @()
+          $stagedFiles = Get-ChildItem -Path "release-artifacts" -Filter "*.exe" -File | Sort-Object Name
+          foreach ($file in $stagedFiles) {
+            $hash = (Get-FileHash -Path $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            $checksumLines += "$hash  $($file.Name)"
+          }
+
+          $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+          $sumPath = Join-Path (Resolve-Path "release-artifacts").Path "SHA256SUMS.txt"
+          [System.IO.File]::WriteAllText($sumPath, ($checksumLines -join "`n") + "`n", $utf8NoBom)
+
+          Get-Content -Path $sumPath | ForEach-Object {
+            if ($_ -notmatch '^([0-9a-f]{64})  (.+)$') {
+              throw "Malformed checksum line: $_"
+            }
+            $expectedHash = $Matches[1]
+            $fileName = $Matches[2]
+            $targetPath = Join-Path "release-artifacts" $fileName
+            if (-not (Test-Path $targetPath)) {
+              throw "Checksum target missing: $targetPath"
+            }
+            $actualHash = (Get-FileHash -Path $targetPath -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actualHash -ne $expectedHash) {
+              throw "Checksum mismatch for $fileName (expected $expectedHash, got $actualHash)"
+            }
+            Write-Host "Verified SHA256 for $fileName"
+          }
+
+      - name: Upload NSIS installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-nsis-installer
+          path: release-artifacts/Crisis-Mapping-Setup-*.exe
+          if-no-files-found: error
+
+      - name: Upload portable executable artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-portable-executable
+          path: release-artifacts/Crisis-Mapping-Portable-*.exe
+          if-no-files-found: error
+
+      - name: Upload checksums artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-release-checksums
+          path: release-artifacts/SHA256SUMS.txt
+          if-no-files-found: error
+
+  publish-release:
+    name: Attest & Publish GitHub Release
+    needs: build-windows
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download NSIS installer artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-nsis-installer
+          path: release-artifacts
+
+      - name: Download portable executable artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-portable-executable
+          path: release-artifacts
+
+      - name: Download checksums artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-release-checksums
+          path: release-artifacts
+
+      - name: Verify release artifact checksums
+        run: |
+          set -euo pipefail
+          cd release-artifacts
+          sha256sum -c SHA256SUMS.txt
+
+      - name: Generate build provenance attestations
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: 'release-artifacts/*'
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" release-artifacts/* --clobber
+          else
+            gh release create "$RELEASE_TAG" release-artifacts/* \
+              --title "$RELEASE_TAG" \
+              --generate-notes
+          fi

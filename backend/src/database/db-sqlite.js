@@ -2,25 +2,61 @@ const sqlite3 = require('sqlite3').verbose();
 const path = require('path');
 
 // Use SQLite for development (no PostgreSQL needed!)
-const dbPath = path.join(__dirname, '../../crisis_mapping.db');
+const dbPath = process.env.SQLITE_DB_PATH || path.join(__dirname, '../../crisis_mapping.db');
 
-const db = new sqlite3.Database(dbPath, (err) => {
-  if (err) {
-    console.error('Error opening database:', err);
-  } else {
-    console.log('✅ Connected to SQLite database at:', dbPath);
-    initializeDatabase();
-  }
+let db;
+const dbReady = new Promise((resolve, reject) => {
+  db = new sqlite3.Database(dbPath, (err) => {
+    if (err) {
+      console.error('Error opening database:', err);
+      reject(err);
+    } else {
+      console.log('✅ Connected to SQLite database at:', dbPath);
+      resolve(db);
+    }
+  });
 });
 
-// Enable foreign keys
-db.run('PRAGMA foreign_keys = ON');
+function runStatement(sql, params = []) {
+  return new Promise((resolve, reject) => {
+    db.run(sql, params, function(err) {
+      if (err) {
+        reject(err);
+      } else {
+        resolve({ lastID: this.lastID, changes: this.changes });
+      }
+    });
+  });
+}
+
+function allStatement(sql, params = []) {
+  return new Promise((resolve, reject) => {
+    db.all(sql, params, (err, rows) => {
+      if (err) {
+        reject(err);
+      } else {
+        resolve(rows || []);
+      }
+    });
+  });
+}
+
+let initPromise = null;
 
 // Initialize database schema
 function initializeDatabase() {
-  db.serialize(() => {
+  if (initPromise) {
+    return initPromise;
+  }
+
+  initPromise = (async () => {
+    await dbReady;
+
+    // Enable foreign keys
+    await runStatement('PRAGMA foreign_keys = ON');
+
     // Create incidents table
-    db.run(`
+    await runStatement(`
       CREATE TABLE IF NOT EXISTS incidents (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         title VARCHAR(255) NOT NULL,
@@ -43,10 +79,8 @@ function initializeDatabase() {
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
         updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
       )
-    `, (err) => {
-      if (err) console.error('Error creating incidents table:', err);
-      else console.log('✅ Incidents table ready');
-    });
+    `);
+    console.log('✅ Incidents table ready');
 
     // Ensure newer columns exist on pre-existing SQLite databases
     const requiredIncidentCols = [
@@ -60,21 +94,17 @@ function initializeDatabase() {
       { name: 'affected_disabilities', def: 'INTEGER DEFAULT 0' },
       { name: 'source_channel', def: "VARCHAR(50) DEFAULT 'web'" },
     ];
-    db.all('PRAGMA table_info(incidents)', [], (err, cols) => {
-      if (err || !cols) return;
-      const existingNames = new Set(cols.map((c) => c.name));
-      requiredIncidentCols.forEach((col) => {
-        if (!existingNames.has(col.name)) {
-          db.run(`ALTER TABLE incidents ADD COLUMN ${col.name} ${col.def}`, (alterErr) => {
-            if (alterErr) console.error(`Error adding column ${col.name}:`, alterErr);
-            else console.log(`✅ Migrated incidents table: added ${col.name}`);
-          });
-        }
-      });
-    });
+    const cols = await allStatement('PRAGMA table_info(incidents)');
+    const existingNames = new Set(cols.map((c) => c.name));
+    for (const col of requiredIncidentCols) {
+      if (!existingNames.has(col.name)) {
+        await runStatement(`ALTER TABLE incidents ADD COLUMN ${col.name} ${col.def}`);
+        console.log(`✅ Migrated incidents table: added ${col.name}`);
+      }
+    }
 
     // Create responses table
-    db.run(`
+    await runStatement(`
       CREATE TABLE IF NOT EXISTS responses (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         incident_id INTEGER NOT NULL,
@@ -87,13 +117,11 @@ function initializeDatabase() {
         updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
         FOREIGN KEY(incident_id) REFERENCES incidents(id) ON DELETE CASCADE
       )
-    `, (err) => {
-      if (err) console.error('Error creating responses table:', err);
-      else console.log('✅ Responses table ready');
-    });
+    `);
+    console.log('✅ Responses table ready');
 
     // Create activity log table
-    db.run(`
+    await runStatement(`
       CREATE TABLE IF NOT EXISTS activity_log (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         incident_id INTEGER,
@@ -102,13 +130,11 @@ function initializeDatabase() {
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
         FOREIGN KEY(incident_id) REFERENCES incidents(id) ON DELETE SET NULL
       )
-    `, (err) => {
-      if (err) console.error('Error creating activity_log table:', err);
-      else console.log('✅ Activity log table ready');
-    });
+    `);
+    console.log('✅ Activity log table ready');
 
     // Create contacts table for newsletter/contact registration
-    db.run(`
+    await runStatement(`
       CREATE TABLE IF NOT EXISTS contacts (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         name VARCHAR(255) NOT NULL,
@@ -118,13 +144,11 @@ function initializeDatabase() {
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
         updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
       )
-    `, (err) => {
-      if (err) console.error('Error creating contacts table:', err);
-      else console.log('✅ Contacts table ready');
-    });
+    `);
+    console.log('✅ Contacts table ready');
 
     // Create privacy-safe product outcomes telemetry table (for Stitch Loop & grant metrics)
-    db.run(`
+    await runStatement(`
       CREATE TABLE IF NOT EXISTS telemetry_events (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         event_name VARCHAR(100) NOT NULL,
@@ -133,12 +157,34 @@ function initializeDatabase() {
         metadata TEXT,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
       )
-    `, (err) => {
-      if (err) console.error('Error creating telemetry_events table:', err);
-      else console.log('✅ Telemetry table ready');
-    });
+    `);
+    console.log('✅ Telemetry table ready');
+
+    // Create indexes matching schema.sql
+    const indexStatements = [
+      'CREATE INDEX IF NOT EXISTS idx_incidents_status ON incidents(status)',
+      'CREATE INDEX IF NOT EXISTS idx_incidents_category ON incidents(category)',
+      'CREATE INDEX IF NOT EXISTS idx_incidents_severity ON incidents(severity)',
+      'CREATE INDEX IF NOT EXISTS idx_incidents_created_at ON incidents(created_at DESC)',
+      'CREATE INDEX IF NOT EXISTS idx_responses_incident_id ON responses(incident_id)',
+      'CREATE INDEX IF NOT EXISTS idx_activity_log_incident_id ON activity_log(incident_id)',
+    ];
+    for (const stmt of indexStatements) {
+      await runStatement(stmt);
+    }
+    console.log('✅ SQLite indexes ready');
+  })().catch((err) => {
+    initPromise = null;
+    throw err;
   });
+
+  return initPromise;
 }
+
+// Preserve automatic startup initialization when required by db.js
+initializeDatabase().catch((err) => {
+  console.error('Error initializing SQLite database:', err);
+});
 
 // Translate PostgreSQL-style $1, $2 placeholders to SQLite ? placeholders
 function normalizeSqlAndParams(sql, params) {
@@ -221,8 +267,21 @@ const pool = {
     }
   },
 
+  initializeDatabase,
+
   close: (callback) => {
-    db.close(callback);
+    if (typeof callback === 'function') {
+      return db.close(callback);
+    }
+    return new Promise((resolve, reject) => {
+      db.close((err) => {
+        if (err) {
+          reject(err);
+        } else {
+          resolve();
+        }
+      });
+    });
   }
 };
 
