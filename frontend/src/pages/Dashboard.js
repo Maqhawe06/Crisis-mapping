@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { LineChart, Line, PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import './Dashboard.css';
@@ -11,39 +11,122 @@ const SEVERITY_COLORS = {
   low: '#27ae60',
 };
 
+const DASHBOARD_ENDPOINTS = [
+  '/api/dashboard/summary',
+  '/api/dashboard/by-category',
+  '/api/dashboard/by-severity',
+  '/api/dashboard/trends',
+  '/api/dashboard/top-regions',
+];
+
 function Dashboard({ incidents }) {
   const [summary, setSummary] = useState(null);
   const [categories, setCategories] = useState([]);
   const [severities, setSeverities] = useState([]);
   const [trends, setTrends] = useState([]);
   const [topRegions, setTopRegions] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const isMountedRef = useRef(true);
+  const requestIdRef = useRef(0);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  const fetchDashboardData = useCallback(async () => {
+    const requestId = ++requestIdRef.current;
+    setIsLoading(true);
+
+    try {
+      const responses = await Promise.all(
+        DASHBOARD_ENDPOINTS.map((endpoint) => fetch(endpoint))
+      );
+
+      const failedResponse = responses.find((response) => !response.ok);
+      if (failedResponse) {
+        let serverMessage = '';
+        try {
+          const errorPayload = await failedResponse.json();
+          serverMessage = errorPayload?.error || errorPayload?.message || '';
+        } catch {
+          // Ignore non-JSON error payloads
+        }
+        throw new Error(
+          serverMessage
+            ? `Failed to load dashboard data (${failedResponse.status}): ${serverMessage}`
+            : `Failed to load dashboard data (HTTP ${failedResponse.status})`
+        );
+      }
+
+      const [summaryData, categoriesData, severitiesData, trendsData, regionsData] = await Promise.all(
+        responses.map((response) => response.json())
+      );
+
+      if (!summaryData || typeof summaryData !== 'object' || Array.isArray(summaryData)) {
+        throw new Error('Dashboard summary returned an unexpected response format.');
+      }
+
+      if (!isMountedRef.current || requestId !== requestIdRef.current) {
+        return;
+      }
+
+      setSummary(summaryData);
+      setCategories(Array.isArray(categoriesData) ? categoriesData : []);
+      setSeverities(Array.isArray(severitiesData) ? severitiesData : []);
+      setTrends(Array.isArray(trendsData) ? trendsData : []);
+      setTopRegions(Array.isArray(regionsData) ? regionsData : []);
+      setError(null);
+    } catch (err) {
+      console.error('Error fetching dashboard data:', err);
+      if (!isMountedRef.current || requestId !== requestIdRef.current) {
+        return;
+      }
+      setError(err?.message || 'Unable to load dashboard data. Please try again.');
+    } finally {
+      if (isMountedRef.current && requestId === requestIdRef.current) {
+        setIsLoading(false);
+      }
+    }
+  }, []);
 
   useEffect(() => {
     fetchDashboardData();
-  }, [incidents]);
+  }, [incidents, fetchDashboardData]);
 
-  const fetchDashboardData = async () => {
-    try {
-      const [summaryRes, categoriesRes, severitiesRes, trendsRes, regionsRes] = await Promise.all([
-        fetch('/api/dashboard/summary'),
-        fetch('/api/dashboard/by-category'),
-        fetch('/api/dashboard/by-severity'),
-        fetch('/api/dashboard/trends'),
-        fetch('/api/dashboard/top-regions'),
-      ]);
+  if (!summary && error) {
+    return (
+      <div className="dashboard">
+        <div className="dashboard-error-panel" role="alert">
+          <h2>Unable to load dashboard</h2>
+          <p className="dashboard-error-message">{error}</p>
+          <div className="dashboard-error-actions">
+            <button
+              type="button"
+              className="retry-btn"
+              onClick={fetchDashboardData}
+              disabled={isLoading}
+            >
+              {isLoading ? 'Retrying...' : 'Retry'}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
-      setSummary(await summaryRes.json());
-      setCategories(await categoriesRes.json());
-      setSeverities(await severitiesRes.json());
-      setTrends(await trendsRes.json());
-      setTopRegions(await regionsRes.json());
-    } catch (error) {
-      console.error('Error fetching dashboard data:', error);
-    }
-  };
+  if (!summary) {
+    return (
+      <div className="loading" role="status">
+        Loading dashboard...
+      </div>
+    );
+  }
 
-  if (!summary) return <div className="loading">Loading dashboard...</div>;
-
+  const isEmptyDashboard = Number(summary.total_incidents) === 0;
   const criticalActive = (incidents || []).filter(
     (i) => i.severity === 'critical' && i.status !== 'resolved'
   );
@@ -61,6 +144,24 @@ function Dashboard({ incidents }) {
           <Link to="/report" className="quick-action-btn secondary">+ Report Incident</Link>
         </div>
       </div>
+
+      {/* Non-blocking background refresh error banner */}
+      {error && (
+        <div className="dashboard-error-banner" role="alert">
+          <div className="error-banner-content">
+            <strong>Unable to refresh dashboard data.</strong>
+            <span>{error} Showing the last loaded metrics.</span>
+          </div>
+          <button
+            type="button"
+            className="retry-btn"
+            onClick={fetchDashboardData}
+            disabled={isLoading}
+          >
+            {isLoading ? 'Retrying...' : 'Retry'}
+          </button>
+        </div>
+      )}
 
       {/* Critical Active Alert Banner */}
       {criticalActive.length > 0 && (
@@ -109,109 +210,126 @@ function Dashboard({ incidents }) {
         </div>
       </div>
 
-      {/* Charts */}
-      <div className="charts-container">
-        <div className="chart">
-          <h2>Incidents by Category</h2>
-          <ResponsiveContainer width="100%" height={300}>
-            <PieChart>
-              <Pie
-                data={categories}
-                cx="50%"
-                cy="50%"
-                labelLine={false}
-                label={({ category, count }) => `${category}: ${count}`}
-                outerRadius={95}
-                fill="#8884d8"
-                dataKey="count"
-                nameKey="category"
-              >
-                {categories.map((entry, index) => (
-                  <Cell key={`cell-${index}`} fill={CATEGORY_COLORS[index % CATEGORY_COLORS.length]} />
-                ))}
-              </Pie>
-              <Tooltip />
-            </PieChart>
-          </ResponsiveContainer>
-        </div>
-
-        <div className="chart">
-          <h2>Incidents by Severity</h2>
-          <ResponsiveContainer width="100%" height={300}>
-            <BarChart data={severities}>
-              <CartesianGrid strokeDasharray="3 3" />
-              <XAxis dataKey="severity" />
-              <YAxis allowDecimals={false} />
-              <Tooltip />
-              <Bar dataKey="count" radius={[6, 6, 0, 0]}>
-                {severities.map((entry, index) => (
-                  <Cell key={`sev-${index}`} fill={SEVERITY_COLORS[entry.severity] || '#e74c3c'} />
-                ))}
-              </Bar>
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
-      </div>
-
-      {/* Trends */}
-      <div className="chart full-width">
-        <h2>Incident Trends (Last 30 Days)</h2>
-        <ResponsiveContainer width="100%" height={280}>
-          <LineChart data={trends}>
-            <CartesianGrid strokeDasharray="3 3" />
-            <XAxis dataKey="date" />
-            <YAxis allowDecimals={false} />
-            <Tooltip />
-            <Legend />
-            <Line
-              type="monotone"
-              dataKey="count"
-              stroke="#e74c3c"
-              strokeWidth={3}
-              dot={{ r: 4 }}
-              name="Incidents"
-            />
-          </LineChart>
-        </ResponsiveContainer>
-      </div>
-
-      {/* Live Feed & Top Regions */}
-      <div className="charts-container">
-        <div className="chart">
-          <div className="section-header-row">
-            <h2>Live Incident Feed</h2>
-            <Link to="/incidents" className="view-all-link">View All →</Link>
-          </div>
-          <div className="feed-list">
-            {recentIncidents.map((item) => (
-              <Link key={item.id} to={`/incidents/${item.id}`} className={`feed-item sev-border-${item.severity}`}>
-                <div className="feed-top">
-                  <span className="feed-title">{item.title}</span>
-                  <span className={`feed-badge sev-${item.severity}`}>{item.severity}</span>
-                </div>
-                <div className="feed-meta">
-                  <span>{item.location_name}</span>
-                  <span>{item.status} • {item.responders_count || 0} responders</span>
-                </div>
-              </Link>
-            ))}
+      {isEmptyDashboard ? (
+        <div className="dashboard-empty-state">
+          <h2>No incidents reported yet</h2>
+          <p>
+            Your command dashboard is connected and ready. Report your first incident to
+            populate category breakdowns, severity charts, 30-day trends, and affected
+            region summaries, or open the tactical map to inspect coverage.
+          </p>
+          <div className="empty-state-actions">
+            <Link to="/report" className="empty-state-btn primary">Report First Incident</Link>
+            <Link to="/map" className="empty-state-btn secondary">Open Tactical Map</Link>
           </div>
         </div>
+      ) : (
+        <>
+          {/* Charts */}
+          <div className="charts-container">
+            <div className="chart">
+              <h2>Incidents by Category</h2>
+              <ResponsiveContainer width="100%" height={300}>
+                <PieChart>
+                  <Pie
+                    data={categories}
+                    cx="50%"
+                    cy="50%"
+                    labelLine={false}
+                    label={({ category, count }) => `${category}: ${count}`}
+                    outerRadius={95}
+                    fill="#8884d8"
+                    dataKey="count"
+                    nameKey="category"
+                  >
+                    {categories.map((entry, index) => (
+                      <Cell key={`cell-${index}`} fill={CATEGORY_COLORS[index % CATEGORY_COLORS.length]} />
+                    ))}
+                  </Pie>
+                  <Tooltip />
+                </PieChart>
+              </ResponsiveContainer>
+            </div>
 
-        <div className="chart">
-          <h2>Top Affected Regions</h2>
-          <div className="regions-list">
-            {topRegions.map((region, idx) => (
-              <div key={idx} className="region-item">
-                <span className="region-name">{region.location_name}</span>
-                <span className="region-stats">
-                  Total: {region.incident_count} | Critical: {region.critical_incidents}
-                </span>
+            <div className="chart">
+              <h2>Incidents by Severity</h2>
+              <ResponsiveContainer width="100%" height={300}>
+                <BarChart data={severities}>
+                  <CartesianGrid strokeDasharray="3 3" />
+                  <XAxis dataKey="severity" />
+                  <YAxis allowDecimals={false} />
+                  <Tooltip />
+                  <Bar dataKey="count" radius={[6, 6, 0, 0]}>
+                    {severities.map((entry, index) => (
+                      <Cell key={`sev-${index}`} fill={SEVERITY_COLORS[entry.severity] || '#e74c3c'} />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+
+          {/* Trends */}
+          <div className="chart full-width">
+            <h2>Incident Trends (Last 30 Days)</h2>
+            <ResponsiveContainer width="100%" height={280}>
+              <LineChart data={trends}>
+                <CartesianGrid strokeDasharray="3 3" />
+                <XAxis dataKey="date" />
+                <YAxis allowDecimals={false} />
+                <Tooltip />
+                <Legend />
+                <Line
+                  type="monotone"
+                  dataKey="count"
+                  stroke="#e74c3c"
+                  strokeWidth={3}
+                  dot={{ r: 4 }}
+                  name="Incidents"
+                />
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+
+          {/* Live Feed & Top Regions */}
+          <div className="charts-container">
+            <div className="chart">
+              <div className="section-header-row">
+                <h2>Live Incident Feed</h2>
+                <Link to="/incidents" className="view-all-link">View All →</Link>
               </div>
-            ))}
+              <div className="feed-list">
+                {recentIncidents.map((item) => (
+                  <Link key={item.id} to={`/incidents/${item.id}`} className={`feed-item sev-border-${item.severity}`}>
+                    <div className="feed-top">
+                      <span className="feed-title">{item.title}</span>
+                      <span className={`feed-badge sev-${item.severity}`}>{item.severity}</span>
+                    </div>
+                    <div className="feed-meta">
+                      <span>{item.location_name}</span>
+                      <span>{item.status} • {item.responders_count || 0} responders</span>
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            </div>
+
+            <div className="chart">
+              <h2>Top Affected Regions</h2>
+              <div className="regions-list">
+                {topRegions.map((region, idx) => (
+                  <div key={idx} className="region-item">
+                    <span className="region-name">{region.location_name}</span>
+                    <span className="region-stats">
+                      Total: {region.incident_count} | Critical: {region.critical_incidents}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
-        </div>
-      </div>
+        </>
+      )}
     </div>
   );
 }

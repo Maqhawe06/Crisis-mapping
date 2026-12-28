@@ -20,8 +20,11 @@ import { reverseGeocode, formatAddress } from '../utils/geocoding';
 import { getOfflineQueue, enqueueOfflineReport, syncOfflineQueue } from '../utils/offlineQueue';
 import { trackOutcome } from '../utils/analytics';
 
-const SAMPLE_WHATSAPP =
-  'URGENT: Flash flood near Tsholotsho bridge, 65 families stranded including 48 children, 35 women and 11 elderly. Need rescue boats and blankets immediately.';
+const SAMPLE_MESSAGES = {
+  en: 'URGENT: Flash flood near Tsholotsho bridge, 65 families stranded including 48 children, 35 women and 11 elderly. Need rescue boats and blankets immediately.',
+  nd: 'PHUTHUMA: Impophoma zamanzi eKhami River zivale ibholoho! Imuli ezingu-50 zivalelwe phakathi kwazo kulabantwana abangu-32 labogogo abangu-9. Sidinga izikepe lezingubo masinyane!',
+  sn: 'CHIMBI CHIMBI: Mvura yakawanda yaputsa pombi huru kuCowdray Park pedyo nechikoro. Vanhu vanosvika 400 kusanganisira madzimai 120 nevana 85 havana mvura yakachena, kune njodzi yekolera!',
+};
 
 const DRAFT_STORAGE_KEY = 'crisis_mapping_report_draft_v1';
 const ALLOWED_CATEGORIES = ['flood', 'earthquake', 'fire', 'conflict', 'displacement', 'disease', 'infrastructure', 'other'];
@@ -197,6 +200,7 @@ function ReportIncident({ onIncidentCreated }) {
   const [rawMessage, setRawMessage] = useState('');
   const [parsing, setParsing] = useState(false);
   const [parseNotice, setParseNotice] = useState(null);
+  const [parseMeta, setParseMeta] = useState(null);
 
   // Offline-first state
   const [isOnline, setIsOnline] = useState(navigator.onLine);
@@ -297,6 +301,7 @@ function ReportIncident({ onIncidentCreated }) {
     setFieldErrors({});
     setSubmitError(null);
     setParseNotice(null);
+    setParseMeta(null);
     if (photoInputRef.current) {
       photoInputRef.current.value = '';
     }
@@ -306,6 +311,7 @@ function ReportIncident({ onIncidentCreated }) {
     if (!rawMessage.trim()) return;
     setParsing(true);
     setParseNotice(null);
+    setParseMeta(null);
     try {
       const response = await fetch('/api/incidents/parse-message', {
         method: 'POST',
@@ -340,10 +346,23 @@ function ReportIncident({ onIncidentCreated }) {
         delete next.location_name;
         return next;
       });
+      setParseMeta({
+        engine: parsed.parser_engine,
+        model: parsed.parser_model,
+        language: parsed.detected_language || 'English',
+        translated: parsed.translated_summary || null,
+      });
       setParseNotice(
-        `Auto-extracted: ${parsed.category.toUpperCase()} (${parsed.severity.toUpperCase()}) • ${parsed.location_name} • ${parsed.affected_people} affected.`
+        `Auto-extracted (${parsed.detected_language || 'English'}): ${parsed.category.toUpperCase()} (${parsed.severity.toUpperCase()}) • ${parsed.location_name} • ${parsed.affected_people} affected.`
       );
-      trackOutcome('whatsapp_parsed', { metadata: { category: parsed.category, severity: parsed.severity } });
+      trackOutcome('whatsapp_parsed', {
+        metadata: {
+          category: parsed.category,
+          severity: parsed.severity,
+          language: parsed.detected_language || 'English',
+          engine: parsed.parser_engine || 'unknown',
+        },
+      });
     } catch (error) {
       console.error('Parse error:', error);
       setParseNotice('Could not reach parser API — you can still fill the form offline.');
@@ -544,23 +563,27 @@ function ReportIncident({ onIncidentCreated }) {
       <div className="whatsapp-ingest-card">
         <div className="ingest-header">
           <div>
-            <h3><FiMessageSquare /> WhatsApp / SMS Quick-Ingest ("Paste-to-Pin")</h3>
-            <p>Paste an unstructured field alert from WhatsApp or SMS to auto-extract category, severity, location, and SADD counts.</p>
+            <h3><FiMessageSquare /> AI Multilingual WhatsApp / SMS Quick-Ingest ("Paste-to-Pin")</h3>
+            <p>Paste a field alert in <strong>English, IsiNdebele, or ChiShona</strong> — powered by OpenRouter AI with automatic offline fallback.</p>
           </div>
-          <button
-            type="button"
-            className="btn-sample-wa"
-            onClick={() => setRawMessage(SAMPLE_WHATSAPP)}
-          >
-            Load Sample Alert
-          </button>
+          <div className="sample-wa-group">
+            <button type="button" className="btn-sample-wa" onClick={() => setRawMessage(SAMPLE_MESSAGES.en)}>
+              Sample (English)
+            </button>
+            <button type="button" className="btn-sample-wa" onClick={() => setRawMessage(SAMPLE_MESSAGES.nd)}>
+              Sample (IsiNdebele)
+            </button>
+            <button type="button" className="btn-sample-wa" onClick={() => setRawMessage(SAMPLE_MESSAGES.sn)}>
+              Sample (ChiShona)
+            </button>
+          </div>
         </div>
         <div className="ingest-body">
           <textarea
             rows="2"
             value={rawMessage}
             onChange={(e) => setRawMessage(e.target.value)}
-            placeholder="e.g., URGENT: Khami bridge flooded, 200 residents stranded including 40 children, need rescue boats..."
+            placeholder="Paste field alert in English, IsiNdebele, or ChiShona (e.g., PHUTHUMA: Impophoma zamanzi eKhami River...)"
           />
           <button
             type="button"
@@ -571,7 +594,23 @@ function ReportIncident({ onIncidentCreated }) {
             {parsing ? 'Parsing...' : 'Parse & Auto-Fill Form'}
           </button>
         </div>
-        {parseNotice && <div className="parse-notice">{parseNotice}</div>}
+        {parseNotice && (
+          <div className="parse-notice">
+            <div className="parse-notice-top">
+              <span>{parseNotice}</span>
+              {parseMeta && (
+                <div className="parse-badges">
+                  <span className="parse-pill lang">{parseMeta.language}</span>
+                  <span className={`parse-pill ${parseMeta.engine === 'openrouter_ai' ? 'ai' : 'fallback'}`}>
+                    {parseMeta.engine === 'openrouter_ai'
+                      ? `OpenRouter AI (${parseMeta.model || 'free'})`
+                      : 'Offline Multilingual Engine'}
+                  </span>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Submission / Validation Error Summary Banner */}
