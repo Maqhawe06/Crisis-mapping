@@ -1,0 +1,364 @@
+.ai-portal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  background: radial-gradient(circle at top, rgba(28, 40, 51, 0.94) 0%, rgba(14, 19, 26, 0.97) 100%);
+  backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  overflow-y: auto;
+}
+
+.ai-portal-card {
+  width: 100%;
+  max-width: 780px;
+  max-height: 92vh;
+  overflow-y: auto;
+  background: #ffffff;
+  border-radius: 16px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.48);
+  padding: 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.ai-portal-header {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.ai-portal-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: #fdedec;
+  color: #c0392b;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.ai-portal-header h1 {
+  margin: 0;
+  font-size: 26px;
+  color: #1c2833;
+}
+
+.ai-portal-header p {
+  margin: 0;
+  font-size: 14px;
+  color: #566573;
+  max-width: 600px;
+  line-height: 1.5;
+}
+
+.lang-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+}
+
+.lang-choice-card {
+  background: #f8f9fa;
+  border: 2px solid #dfe6e9;
+  border-radius: 12px;
+  padding: 16px;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: all 0.18s ease;
+}
+
+.lang-choice-card:hover {
+  border-color: #95a5a6;
+  transform: translateY(-2px);
+}
+
+.lang-choice-card.selected {
+  background: #fff5f5;
+  border-color: #e74c3c;
+  box-shadow: 0 6px 16px rgba(231, 76, 60, 0.16);
+}
+
+.lang-choice-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.lang-code-pill {
+  background: #2c3e50;
+  color: white;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.lang-choice-card.selected .lang-code-pill {
+  background: #e74c3c;
+}
+
+.lang-check-icon {
+  color: #e74c3c;
+  font-size: 18px;
+}
+
+.lang-choice-card strong {
+  font-size: 17px;
+  color: #1c2833;
+}
+
+.lang-choice-card small {
+  font-size: 12px;
+  color: #566573;
+  line-height: 1.35;
+}
+
+.portal-enter-row {
+  display: flex;
+  justify-content: center;
+}
+
+.btn-enter-app {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 14px 24px;
+  border-radius: 10px;
+  border: none;
+  background: linear-gradient(135deg, #e74c3c 0%, #c0392b 100%);
+  color: white;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(192, 57, 43, 0.28);
+  transition: transform 0.15s, box-shadow 0.2s;
+}
+
+.btn-enter-app:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 8px 22px rgba(192, 57, 43, 0.36);
+}
+
+/* AI Assistant Box inside Portal */
+.portal-ai-box {
+  background: #f4f6f8;
+  border: 1px solid #e1e6eb;
+  border-radius: 12px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.portal-ai-header {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.portal-ai-header h3 {
+  margin: 0;
+  font-size: 14px;
+  color: #2c3e50;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.portal-quick-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.portal-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: white;
+  border: 1px solid #cbd5e1;
+  color: #2c3e50;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.portal-chip.urgent {
+  border-color: #f5b7b1;
+  background: #fdedec;
+  color: #c0392b;
+}
+
+.portal-chat-log {
+  max-height: 180px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 2px;
+}
+
+.portal-msg {
+  padding: 10px 13px;
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.45;
+  white-space: pre-line;
+}
+
+.portal-msg.user {
+  align-self: flex-end;
+  background: #2c3e50;
+  color: white;
+  max-width: 85%;
+}
+
+.portal-msg.assistant {
+  align-self: flex-start;
+  background: white;
+  color: #1c2833;
+  border: 1px solid #dce1e6;
+  max-width: 92%;
+}
+
+.portal-msg-meta {
+  display: block;
+  margin-top: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #7f8c8d;
+}
+
+.portal-draft-card {
+  background: #fff9f0;
+  border: 1px solid #f5cba7;
+  border-left: 4px solid #e67e22;
+  border-radius: 8px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.portal-draft-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 13px;
+  color: #1c2833;
+}
+
+.draft-sev {
+  padding: 2px 8px;
+  border-radius: 999px;
+  color: white;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.draft-sev.sev-critical { background: #c0392b; }
+.draft-sev.sev-high { background: #e67e22; }
+.draft-sev.sev-medium { background: #d4ac0d; }
+.draft-sev.sev-low { background: #27ae60; }
+
+.portal-draft-summary {
+  margin: 0;
+  font-size: 13px;
+  color: #34495e;
+}
+
+.portal-draft-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.portal-reporter-input {
+  flex: 1;
+  min-width: 180px;
+  padding: 8px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  font-size: 13px;
+}
+
+.btn-submit-draft {
+  background: #1e8449;
+  color: white;
+  border: none;
+  padding: 8px 14px;
+  border-radius: 6px;
+  font-weight: 700;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.portal-submit-ok {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #1e8449;
+  font-weight: 700;
+  font-size: 13px;
+}
+
+.portal-chat-form {
+  display: flex;
+  gap: 8px;
+}
+
+.portal-chat-form input {
+  flex: 1;
+  padding: 10px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font-size: 13px;
+  background: white;
+}
+
+.portal-chat-form button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 16px;
+  border-radius: 8px;
+  border: none;
+  background: #2c3e50;
+  color: white;
+  font-weight: 700;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.portal-chat-form button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+@media (max-width: 680px) {
+  .lang-cards-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .ai-portal-card {
+    padding: 18px;
+  }
+}
