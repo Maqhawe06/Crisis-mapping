@@ -75,14 +75,71 @@ function createMenu() {
   Menu.setApplicationMenu(menu);
 }
 
-app.on('ready', () => {
-  createWindow();
+function startBackendServer() {
+  const backendDir = path.join(process.resourcesPath, 'backend');
+  const backendEntry = path.join(backendDir, 'src', 'index.js');
+  const userDataDir = app.getPath('userData');
 
-  // Start backend server if not in dev mode
-  if (!isDev) {
-    const backendPath = path.join(__dirname, '../../backend');
-    serverProcess = spawn('npm', ['start'], { cwd: backendPath, detached: true });
+  serverProcess = spawn(process.execPath, [backendEntry], {
+    cwd: backendDir,
+    env: {
+      ...process.env,
+      ELECTRON_RUN_AS_NODE: '1',
+      NODE_ENV: 'production',
+      SQLITE_DB_PATH: path.join(userDataDir, 'crisis_mapping.db'),
+    },
+    stdio: 'inherit',
+    windowsHide: true,
+  });
+
+  serverProcess.on('exit', () => {
+    serverProcess = null;
+  });
+
+  serverProcess.on('error', (err) => {
+    console.error('Failed to start bundled backend server:', err);
+    serverProcess = null;
+  });
+}
+
+function stopBackendServer() {
+  if (!serverProcess || serverProcess.killed) {
+    return;
   }
+
+  const proc = serverProcess;
+  serverProcess = null;
+
+  try {
+    if (process.platform === 'win32' && proc.pid) {
+      const killer = spawn('taskkill', ['/pid', String(proc.pid), '/T', '/F'], {
+        windowsHide: true,
+        stdio: 'ignore',
+      });
+      killer.on('error', () => {
+        try {
+          proc.kill();
+        } catch (_) {
+          // Process may have already exited
+        }
+      });
+    } else {
+      proc.kill('SIGTERM');
+    }
+  } catch (err) {
+    if (err.code !== 'ESRCH') {
+      console.error('Error stopping bundled backend server:', err);
+    }
+  }
+}
+
+app.on('ready', () => {
+  // Start bundled backend server if not in dev mode
+  if (!isDev) {
+    startBackendServer();
+  }
+
+  createWindow();
 });
 
 app.on('window-all-closed', () => {
@@ -97,9 +154,11 @@ app.on('activate', () => {
   }
 });
 
-// Kill server process on app quit
+// Cleanly stop bundled backend server on app quit
 app.on('before-quit', () => {
-  if (serverProcess) {
-    process.kill(-serverProcess.pid);
-  }
+  stopBackendServer();
+});
+
+app.on('will-quit', () => {
+  stopBackendServer();
 });
