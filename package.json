@@ -1,0 +1,11 @@
+{
+  "name": "crisis-mapping-platform",
+  "version": "2.0.0",
+  "description": "Open-source Humanitarian & Municipal Crisis Mapping Emergency Operations Platform (3W, SADD, SitRep PDF, HXL, WhatsApp Ingest, Offline-First, Do No Harm Privacy)",
+  "license": "MIT",
+  "scripts": {
+    "install:all": "cd backend && npm install && cd ../frontend && npm install",
+    "build": "cd backend && npm install && node src/database/seed.js && cd ../frontend && npm install && npm run build",
+    "start": "cd backend && npm start"
+  }
+}

@@ -1,9 +1,14 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import './ReportIncident.css';
-import { FiMapPin, FiUser, FiPhone, FiMail } from 'react-icons/fi';
+import { FiMapPin, FiUser, FiPhone, FiMail, FiMessageSquare, FiWifiOff, FiWifi, FiRefreshCw, FiUsers } from 'react-icons/fi';
 import Map from './Map';
 import { reverseGeocode, formatAddress } from '../utils/geocoding';
+import { getOfflineQueue, enqueueOfflineReport, syncOfflineQueue } from '../utils/offlineQueue';
+import { trackOutcome } from '../utils/analytics';
+
+const SAMPLE_WHATSAPP =
+  'URGENT: Flash flood near Tsholotsho bridge, 65 families stranded including 48 children, 35 women and 11 elderly. Need rescue boats and blankets immediately.';
 
 function ReportIncident({ onIncidentCreated }) {
   const navigate = useNavigate();
@@ -12,8 +17,8 @@ function ReportIncident({ onIncidentCreated }) {
     description: '',
     category: 'other',
     severity: 'medium',
-    latitude: 0,
-    longitude: 0,
+    latitude: -20.15,
+    longitude: 28.5833,
     location_name: '',
     reported_by: '',
     reporter_type: 'individual',
@@ -21,22 +26,114 @@ function ReportIncident({ onIncidentCreated }) {
     reporter_contact: '',
     reporter_email: '',
     affected_people: 0,
+    affected_women: 0,
+    affected_children: 0,
+    affected_elderly: 0,
+    affected_disabilities: 0,
     estimated_damage: '',
+    source_channel: 'web',
   });
   const [loading, setLoading] = useState(false);
   const [photoFile, setPhotoFile] = useState(null);
   const [showMap, setShowMap] = useState(false);
 
+  // WhatsApp / SMS Quick-Ingest state
+  const [rawMessage, setRawMessage] = useState('');
+  const [parsing, setParsing] = useState(false);
+  const [parseNotice, setParseNotice] = useState(null);
+
+  // Offline-first state
+  const [isOnline, setIsOnline] = useState(navigator.onLine);
+  const [simulateOffline, setSimulateOffline] = useState(false);
+  const [queuedReports, setQueuedReports] = useState(() => getOfflineQueue());
+  const [syncing, setSyncing] = useState(false);
+  const [startedAt] = useState(() => Date.now());
+
+  useEffect(() => {
+    trackOutcome('report_started');
+  }, []);
+
+  useEffect(() => {
+    const handleOnline = async () => {
+      setIsOnline(true);
+      if (getOfflineQueue().length > 0) {
+        setSyncing(true);
+        const res = await syncOfflineQueue();
+        setQueuedReports(getOfflineQueue());
+        setSyncing(false);
+        if (res.synced > 0 && onIncidentCreated) onIncidentCreated();
+      }
+    };
+    const handleOffline = () => setIsOnline(false);
+
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, [onIncidentCreated]);
+
   const handleChange = (e) => {
     const { name, value, type } = e.target;
     setFormData({
       ...formData,
-      [name]: type === 'number' ? parseFloat(value) : value,
+      [name]: type === 'number' ? (value === '' ? 0 : parseFloat(value)) : value,
     });
   };
 
   const handleFileChange = (e) => {
     setPhotoFile(e.target.files[0]);
+  };
+
+  const handleParseWhatsApp = async () => {
+    if (!rawMessage.trim()) return;
+    setParsing(true);
+    setParseNotice(null);
+    try {
+      const response = await fetch('/api/incidents/parse-message', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: rawMessage }),
+      });
+      if (!response.ok) throw new Error('Failed to parse message');
+      const parsed = await response.json();
+      setFormData((prev) => ({
+        ...prev,
+        title: parsed.title || prev.title,
+        description: parsed.description || prev.description,
+        category: parsed.category || prev.category,
+        severity: parsed.severity || prev.severity,
+        latitude: parsed.latitude ?? prev.latitude,
+        longitude: parsed.longitude ?? prev.longitude,
+        location_name: parsed.location_name || prev.location_name,
+        affected_people: parsed.affected_people ?? prev.affected_people,
+        affected_women: parsed.affected_women ?? prev.affected_women,
+        affected_children: parsed.affected_children ?? prev.affected_children,
+        affected_elderly: parsed.affected_elderly ?? prev.affected_elderly,
+        affected_disabilities: parsed.affected_disabilities ?? prev.affected_disabilities,
+        source_channel: 'whatsapp',
+      }));
+      setParseNotice(
+        `Auto-extracted: ${parsed.category.toUpperCase()} (${parsed.severity.toUpperCase()}) • ${parsed.location_name} • ${parsed.affected_people} affected.`
+      );
+      trackOutcome('whatsapp_parsed', { metadata: { category: parsed.category, severity: parsed.severity } });
+    } catch (error) {
+      console.error('Parse error:', error);
+      setParseNotice('Could not reach parser API — you can still fill the form offline.');
+    } finally {
+      setParsing(false);
+    }
+  };
+
+  const handleSyncNow = async () => {
+    setSyncing(true);
+    const res = await syncOfflineQueue();
+    setQueuedReports(getOfflineQueue());
+    setSyncing(false);
+    if (res.synced > 0 && onIncidentCreated) {
+      onIncidentCreated();
+    }
   };
 
   const handleGetLocation = () => {
@@ -52,37 +149,46 @@ function ReportIncident({ onIncidentCreated }) {
   };
 
   const handleMapLocationSelect = async (latlng) => {
-    setFormData({
-      ...formData,
+    setFormData((prev) => ({
+      ...prev,
       latitude: latlng.lat,
       longitude: latlng.lng,
-    });
+    }));
 
-    // Perform reverse geocoding to get location name
     try {
       const geocodeResult = await reverseGeocode(latlng.lat, latlng.lng);
       if (geocodeResult) {
         const locationName = formatAddress(geocodeResult);
-        setFormData(prev => ({
+        setFormData((prev) => ({
           ...prev,
-          location_name: locationName || `Lat: ${latlng.lat.toFixed(4)}, Lng: ${latlng.lng.toFixed(4)}`
+          location_name: locationName || `Lat: ${latlng.lat.toFixed(4)}, Lng: ${latlng.lng.toFixed(4)}`,
         }));
       }
     } catch (error) {
       console.error('Error during reverse geocoding:', error);
-      // Fallback to coordinate-based location name
-      setFormData(prev => ({
+      setFormData((prev) => ({
         ...prev,
-        location_name: `Lat: ${latlng.lat.toFixed(4)}, Lng: ${latlng.lng.toFixed(4)}`
+        location_name: `Lat: ${latlng.lat.toFixed(4)}, Lng: ${latlng.lng.toFixed(4)}`,
       }));
     }
 
     setShowMap(false);
   };
 
+  const effectivelyOffline = !isOnline || simulateOffline;
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setLoading(true);
+
+    if (effectivelyOffline) {
+      enqueueOfflineReport(formData);
+      setQueuedReports(getOfflineQueue());
+      trackOutcome('offline_queued', { durationMs: Date.now() - startedAt, metadata: { category: formData.category } });
+      setLoading(false);
+      setParseNotice('Saved to Offline Queue! It will auto-sync as soon as connectivity is restored.');
+      return;
+    }
 
     try {
       const formDataToSend = new FormData();
@@ -99,12 +205,20 @@ function ReportIncident({ onIncidentCreated }) {
       });
 
       if (response.ok) {
-        onIncidentCreated();
+        trackOutcome('report_submitted', {
+          durationMs: Date.now() - startedAt,
+          metadata: { source: formData.source_channel, category: formData.category },
+        });
+        if (onIncidentCreated) onIncidentCreated();
         navigate('/incidents');
+      } else {
+        throw new Error('Submission rejected by server');
       }
     } catch (error) {
-      console.error('Error reporting incident:', error);
-      alert('Error submitting incident report');
+      console.error('Network error — queuing offline:', error);
+      enqueueOfflineReport(formData);
+      setQueuedReports(getOfflineQueue());
+      setParseNotice('Network unreachable — report safely queued offline and will sync automatically.');
     } finally {
       setLoading(false);
     }
@@ -112,7 +226,76 @@ function ReportIncident({ onIncidentCreated }) {
 
   return (
     <div className="report-incident">
-      <h1>Report New Crisis Incident</h1>
+      <div className="report-top-row">
+        <h1>Report New Crisis Incident</h1>
+        <div className="connectivity-controls">
+          <span className={`conn-badge ${effectivelyOffline ? 'offline' : 'online'}`}>
+            {effectivelyOffline ? <FiWifiOff /> : <FiWifi />}
+            {effectivelyOffline ? 'Offline Queue Mode' : 'Online — Live Sync'}
+          </span>
+          <label className="offline-sim-toggle">
+            <input
+              type="checkbox"
+              checked={simulateOffline}
+              onChange={(e) => setSimulateOffline(e.target.checked)}
+            />
+            Simulate Offline
+          </label>
+        </div>
+      </div>
+
+      {/* Offline Queue Banner */}
+      {queuedReports.length > 0 && (
+        <div className="offline-queue-banner">
+          <div>
+            <strong>{queuedReports.length} Report{queuedReports.length > 1 ? 's' : ''} Queued Offline</strong>
+            <span className="queue-sub"> Stored locally on this device until network is restored.</span>
+          </div>
+          <button
+            type="button"
+            className="btn-sync-queue"
+            disabled={effectivelyOffline || syncing}
+            onClick={handleSyncNow}
+          >
+            <FiRefreshCw /> {syncing ? 'Syncing...' : 'Sync Queue Now'}
+          </button>
+        </div>
+      )}
+
+      {/* WhatsApp / SMS Quick-Ingest Card */}
+      <div className="whatsapp-ingest-card">
+        <div className="ingest-header">
+          <div>
+            <h3><FiMessageSquare /> WhatsApp / SMS Quick-Ingest ("Paste-to-Pin")</h3>
+            <p>Paste an unstructured field alert from WhatsApp or SMS to auto-extract category, severity, location, and SADD counts.</p>
+          </div>
+          <button
+            type="button"
+            className="btn-sample-wa"
+            onClick={() => setRawMessage(SAMPLE_WHATSAPP)}
+          >
+            Load Sample Alert
+          </button>
+        </div>
+        <div className="ingest-body">
+          <textarea
+            rows="2"
+            value={rawMessage}
+            onChange={(e) => setRawMessage(e.target.value)}
+            placeholder="e.g., URGENT: Khami bridge flooded, 200 residents stranded including 40 children, need rescue boats..."
+          />
+          <button
+            type="button"
+            className="btn-parse-wa"
+            disabled={parsing || !rawMessage.trim()}
+            onClick={handleParseWhatsApp}
+          >
+            {parsing ? 'Parsing...' : 'Parse & Auto-Fill Form'}
+          </button>
+        </div>
+        {parseNotice && <div className="parse-notice">{parseNotice}</div>}
+      </div>
+
       <form onSubmit={handleSubmit} className="report-form">
         <div className="form-group">
           <label>Incident Title *</label>
@@ -159,7 +342,7 @@ function ReportIncident({ onIncidentCreated }) {
             value={formData.description}
             onChange={handleChange}
             placeholder="Provide detailed information about the incident"
-            rows="5"
+            rows="4"
           />
         </div>
 
@@ -170,7 +353,7 @@ function ReportIncident({ onIncidentCreated }) {
             name="location_name"
             value={formData.location_name}
             onChange={handleChange}
-            placeholder="e.g., District X, City Y"
+            placeholder="e.g., Cowdray Park, Bulawayo"
             required
           />
         </div>
@@ -203,10 +386,10 @@ function ReportIncident({ onIncidentCreated }) {
           </div>
           <div className="location-buttons">
             <button type="button" className="btn-secondary" onClick={handleGetLocation}>
-              📍 Get Current Location
+              Get Current Location
             </button>
             <button type="button" className="btn-secondary" onClick={() => setShowMap(!showMap)}>
-              🗺️ {showMap ? 'Hide Map' : 'Select on Map'}
+              {showMap ? 'Hide Map' : 'Select on Map'}
             </button>
           </div>
 
@@ -222,6 +405,73 @@ function ReportIncident({ onIncidentCreated }) {
               </div>
             </div>
           )}
+        </div>
+
+        {/* SADD Humanitarian Impact Section */}
+        <div className="sadd-section">
+          <h3><FiUsers /> Affected Population & SADD Breakdown (UN / Donor Standard)</h3>
+          <div className="form-row">
+            <div className="form-group">
+              <label>Total Affected</label>
+              <input
+                type="number"
+                min="0"
+                name="affected_people"
+                value={formData.affected_people}
+                onChange={handleChange}
+              />
+            </div>
+            <div className="form-group">
+              <label>Women</label>
+              <input
+                type="number"
+                min="0"
+                name="affected_women"
+                value={formData.affected_women}
+                onChange={handleChange}
+              />
+            </div>
+            <div className="form-group">
+              <label>Children (&lt;18)</label>
+              <input
+                type="number"
+                min="0"
+                name="affected_children"
+                value={formData.affected_children}
+                onChange={handleChange}
+              />
+            </div>
+            <div className="form-group">
+              <label>Elderly (60+)</label>
+              <input
+                type="number"
+                min="0"
+                name="affected_elderly"
+                value={formData.affected_elderly}
+                onChange={handleChange}
+              />
+            </div>
+            <div className="form-group">
+              <label>Persons w/ Disabilities</label>
+              <input
+                type="number"
+                min="0"
+                name="affected_disabilities"
+                value={formData.affected_disabilities}
+                onChange={handleChange}
+              />
+            </div>
+          </div>
+          <div className="form-group" style={{ marginTop: '12px' }}>
+            <label>Estimated Damage</label>
+            <input
+              type="text"
+              name="estimated_damage"
+              value={formData.estimated_damage}
+              onChange={handleChange}
+              placeholder="e.g., $45,000 — Moderate structural damage"
+            />
+          </div>
         </div>
 
         <div className="reporter-section">
@@ -273,7 +523,7 @@ function ReportIncident({ onIncidentCreated }) {
                 name="reporter_contact"
                 value={formData.reporter_contact}
                 onChange={handleChange}
-                placeholder="+27 XX XXX XXXX"
+                placeholder="+263 77 XXX XXXX"
               />
             </div>
             <div className="form-group">
@@ -289,29 +539,6 @@ function ReportIncident({ onIncidentCreated }) {
           </div>
         </div>
 
-        <div className="form-row">
-          <div className="form-group">
-            <label>Affected People</label>
-            <input
-              type="number"
-              name="affected_people"
-              value={formData.affected_people}
-              onChange={handleChange}
-              placeholder="Estimated number"
-            />
-          </div>
-          <div className="form-group">
-            <label>Estimated Damage</label>
-            <input
-              type="text"
-              name="estimated_damage"
-              value={formData.estimated_damage}
-              onChange={handleChange}
-              placeholder="e.g., Moderate, Severe, Destroyed"
-            />
-          </div>
-        </div>
-
         <div className="form-group">
           <label>Photo (Optional)</label>
           <input type="file" onChange={handleFileChange} accept="image/*" />
@@ -319,7 +546,11 @@ function ReportIncident({ onIncidentCreated }) {
 
         <div className="form-actions">
           <button type="submit" className="btn-primary" disabled={loading}>
-            {loading ? 'Submitting...' : 'Submit Report'}
+            {loading
+              ? 'Submitting...'
+              : effectivelyOffline
+                ? 'Save to Offline Queue'
+                : 'Submit Report'}
           </button>
           <button type="button" className="btn-secondary" onClick={() => navigate('/incidents')}>
             Cancel

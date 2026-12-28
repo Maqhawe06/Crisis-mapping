@@ -14,28 +14,34 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
 }
 
 .navbar-logo {
   color: white;
-  font-size: 24px;
+  font-size: 22px;
   font-weight: bold;
   text-decoration: none;
   display: flex;
   align-items: center;
   gap: 10px;
   transition: all 0.3s;
+  white-space: nowrap;
 }
 
 .navbar-logo:hover {
-  transform: scale(1.05);
+  transform: scale(1.03);
 }
 
 .nav-menu {
   display: flex;
   list-style: none;
-  gap: 20px;
+  gap: 10px;
   align-items: center;
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 0;
 }
 
 .nav-item {
@@ -47,21 +53,31 @@
   text-decoration: none;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  border-radius: 4px;
-  transition: all 0.3s;
+  gap: 6px;
+  padding: 8px 11px;
+  border-radius: 6px;
+  transition: all 0.2s;
+  font-size: 14px;
+  white-space: nowrap;
 }
 
 .nav-link:hover {
   background: rgba(255,255,255,0.2);
-  transform: translateY(-2px);
+  transform: translateY(-1px);
 }
 
 .nav-link-btn {
-  background: white;
-  color: #e74c3c;
-  font-weight: bold;
+  background: #ffffff;
+  color: #c0392b;
+  font-weight: 700;
+  border: none;
+  cursor: pointer;
+}
+
+.nav-link-btn:hover {
+  background: #f8f9fa;
+  color: #922b21;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.16);
 }
 
 .contact-btn {
@@ -88,4 +104,23 @@
     padding: 6px 8px;
     font-size: 14px;
   }
+}
+
+.role-toggle-btn {
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  background: rgba(0, 0, 0, 0.22);
+  color: white;
+  font-weight: 700;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.role-toggle-btn.is-public {
+  background: #1b4f72;
+  border-color: #85c1e9;
+}
+
+.role-toggle-btn.is-eoc {
+  background: rgba(20, 27, 36, 0.55);
+  border-color: rgba(255, 255, 255, 0.4);
 }

@@ -1,11 +1,14 @@
 require('dotenv').config();
 const express = require('express');
+const path = require('path');
+const fs = require('fs');
 const cors = require('cors');
 const bodyParser = require('body-parser');
 const incidentsRouter = require('./routes/incidents');
 const dashboardRouter = require('./routes/dashboard');
 const healthRouter = require('./routes/health');
 const contactsRouter = require('./routes/contacts');
+const telemetryRouter = require('./routes/telemetry');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -14,12 +17,26 @@ const PORT = process.env.PORT || 5000;
 app.use(cors({ origin: process.env.CORS_ORIGIN || '*' }));
 app.use(bodyParser.json({ limit: '50mb' }));
 app.use(bodyParser.urlencoded({ limit: '50mb', extended: true }));
+app.use('/uploads', express.static(path.join(__dirname, '../uploads')));
 
 // Routes
 app.use('/api/health', healthRouter);
 app.use('/api/incidents', incidentsRouter);
 app.use('/api/dashboard', dashboardRouter);
 app.use('/api/contacts', contactsRouter);
+app.use('/api/telemetry', telemetryRouter);
+
+// Serve React production build when available (single-service cloud deploy)
+const frontendBuildPath = path.join(__dirname, '../../frontend/build');
+if (fs.existsSync(frontendBuildPath)) {
+  app.use(express.static(frontendBuildPath));
+  app.get('*', (req, res, next) => {
+    if (req.path.startsWith('/api/') || req.path.startsWith('/uploads/')) {
+      return next();
+    }
+    res.sendFile(path.join(frontendBuildPath, 'index.html'));
+  });
+}
 
 // Error handling middleware
 app.use((err, req, res, next) => {
@@ -34,5 +51,5 @@ app.use((req, res) => {
 
 app.listen(PORT, () => {
   console.log(`🚀 Crisis Mapping API running on http://localhost:${PORT}`);
-  console.log(`📊 Environment: ${process.env.NODE_ENV}`);
+  console.log(`📊 Environment: ${process.env.NODE_ENV || 'development'}`);
 });

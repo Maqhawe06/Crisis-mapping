@@ -21,9 +21,389 @@ const validateIncident = [
   body('location_name').trim().notEmpty(),
   body('reported_by').trim().notEmpty(),
   body('reporter_type').optional().isIn(['individual', 'organization', 'emergency', 'government', 'media', 'other']),
-  body('reporter_contact').optional().isLength({ max: 20 }),
-  body('reporter_email').optional().isEmail(),
+  body('reporter_contact').optional({ checkFalsy: true }).isLength({ max: 20 }),
+  body('reporter_email').optional({ checkFalsy: true }).isEmail(),
 ];
+
+// "Do No Harm" privacy redaction for public/unauthenticated views
+function isPublicView(req) {
+  const role = (req.headers['x-role'] || req.query.role || 'eoc').toLowerCase();
+  return role === 'public';
+}
+
+function redactForPublic(incident) {
+  const sensitive = ['conflict', 'displacement', 'disease'].includes(incident.category);
+  const lat = Number(incident.latitude);
+  const lng = Number(incident.longitude);
+  return {
+    ...incident,
+    reported_by: incident.reporter_type === 'emergency' || incident.reporter_type === 'government'
+      ? (incident.reporter_organization || 'Official Agency')
+      : 'Redacted (Do No Harm)',
+    reporter_contact: null,
+    reporter_email: null,
+    latitude: sensitive && Number.isFinite(lat) ? Number((Math.round(lat * 200) / 200).toFixed(4)) : lat,
+    longitude: sensitive && Number.isFinite(lng) ? Number((Math.round(lng * 200) / 200).toFixed(4)) : lng,
+    privacy_redacted: true,
+  };
+}
+
+// Known local gazetteer for instant WhatsApp/SMS geolocation
+const KNOWN_LOCATIONS = [
+  { key: 'khami', name: 'Khami / Pumula South, Bulawayo', lat: -20.1492, lng: 28.4981 },
+  { key: 'pumula', name: 'Pumula, Bulawayo', lat: -20.1550, lng: 28.4900 },
+  { key: 'cowdray', name: 'Cowdray Park, Bulawayo', lat: -20.0885, lng: 28.5162 },
+  { key: 'luveve', name: 'Luveve, Bulawayo', lat: -20.1114, lng: 28.5256 },
+  { key: 'nkulumane', name: 'Nkulumane, Bulawayo', lat: -20.1865, lng: 28.5290 },
+  { key: 'nketa', name: 'Nketa, Bulawayo', lat: -20.2010, lng: 28.5410 },
+  { key: 'makokoba', name: 'Makokoba, Bulawayo', lat: -20.1620, lng: 28.5540 },
+  { key: 'mpilo', name: 'Mpilo / Mzilikazi, Bulawayo', lat: -20.1355, lng: 28.5678 },
+  { key: 'mzilikazi', name: 'Mzilikazi, Bulawayo', lat: -20.1420, lng: 28.5620 },
+  { key: 'matobo', name: 'Matobo Hills, Matabeleland South', lat: -20.4310, lng: 28.5120 },
+  { key: 'umguza', name: 'Umguza Crossing, Victoria Falls Rd', lat: -20.0680, lng: 28.5910 },
+  { key: 'hillside', name: 'Hillside, Bulawayo', lat: -20.1940, lng: 28.6095 },
+  { key: 'belmont', name: 'Belmont Industrial, Bulawayo', lat: -20.1725, lng: 28.5742 },
+  { key: 'egodini', name: 'Egodini / CBD, Bulawayo', lat: -20.1538, lng: 28.5835 },
+  { key: 'cbd', name: 'Bulawayo CBD', lat: -20.1500, lng: 28.5833 },
+  { key: 'kumalo', name: 'Suburbs / Kumalo, Bulawayo', lat: -20.1450, lng: 28.6040 },
+  { key: 'entumbane', name: 'Entumbane, Bulawayo', lat: -20.1280, lng: 28.5450 },
+  { key: 'emakhandeni', name: 'Emakhandeni, Bulawayo', lat: -20.1180, lng: 28.5140 },
+  { key: 'tsholotsho', name: 'Tsholotsho District', lat: -19.7700, lng: 27.7500 },
+  { key: 'gwanda', name: 'Gwanda, Matabeleland South', lat: -20.9333, lng: 29.0000 },
+  { key: 'lupane', name: 'Lupane, Matabeleland North', lat: -18.9315, lng: 27.8070 },
+  { key: 'harare', name: 'Harare Metro', lat: -17.8252, lng: 31.0335 },
+];
+
+// POST WhatsApp / SMS free-text message parser
+router.post('/parse-message', (req, res) => {
+  const { message = '' } = req.body;
+  const text = String(message).trim();
+  if (!text) {
+    return res.status(400).json({ error: 'Message text is required' });
+  }
+
+  const lower = text.toLowerCase();
+
+  // 1. Category detection
+  let category = 'other';
+  if (/(flood|water rising|submerged|river|bridge washed|overflow|rain|cyclone|storm)/.test(lower)) category = 'flood';
+  else if (/(fire|wildfire|veld|burning|flames|smoke|blaze)/.test(lower)) category = 'fire';
+  else if (/(cholera|diarrhea|outbreak|clinic|vaccine|malaria|disease|epidemic|medical|health)/.test(lower)) category = 'disease';
+  else if (/(pipe|water main|power|transformer|blackout|culvert|road|sinkhole|substation|outage)/.test(lower)) category = 'infrastructure';
+  else if (/(displaced|shelter|homeless|roof|evacuat|tents|blankets|tarpaulin)/.test(lower)) category = 'displacement';
+  else if (/(tremor|earthquake|quake|seismic)/.test(lower)) category = 'earthquake';
+  else if (/(clash|riot|conflict|violence|armed|dispute|crowd)/.test(lower)) category = 'conflict';
+
+  // 2. Severity detection
+  let severity = 'medium';
+  if (/(urgent|critical|sos|emergency|life.?threatening|trapped|stranded|collapsed|fatal|death|severe|immediately)/.test(lower)) severity = 'critical';
+  else if (/(major|heavy|serious|high|hundreds|burst|outbreak|evacuat|need)/.test(lower)) severity = 'high';
+  else if (/(minor|small|contained|resolved|low)/.test(lower)) severity = 'low';
+
+  // 3. Coordinates extraction or local gazetteer match
+  let latitude = -20.1500;
+  let longitude = 28.5833;
+  let location_name = 'Bulawayo (Unpinned - Verify on Map)';
+  let locationMatched = false;
+
+  const coordMatch = text.match(/(-?\d{1,2}\.\d{3,})\s*[,\s]\s*(-?\d{1,3}\.\d{3,})/);
+  if (coordMatch) {
+    latitude = parseFloat(coordMatch[1]);
+    longitude = parseFloat(coordMatch[2]);
+    location_name = `GPS (${latitude.toFixed(4)}, ${longitude.toFixed(4)})`;
+    locationMatched = true;
+  }
+
+  for (const loc of KNOWN_LOCATIONS) {
+    if (lower.includes(loc.key)) {
+      if (!locationMatched) {
+        latitude = loc.lat;
+        longitude = loc.lng;
+      }
+      location_name = loc.name;
+      locationMatched = true;
+      break;
+    }
+  }
+
+  // 4. Affected people & SADD extraction
+  let affected_people = 0;
+  const peopleMatch = lower.match(/(\d[\d,]*)\s*(people|persons|residents|families|households|stranded|affected|villagers|commuters)/);
+  if (peopleMatch) {
+    const rawNum = parseInt(peopleMatch[1].replace(/,/g, ''), 10);
+    affected_people = /(families|households)/.test(peopleMatch[2]) ? rawNum * 4 : rawNum;
+  }
+
+  const childrenMatch = lower.match(/(\d+)\s*(children|kids|infants|pupils|students)/);
+  const womenMatch = lower.match(/(\d+)\s*(women|mothers|pregnant)/);
+  const elderlyMatch = lower.match(/(\d+)\s*(elderly|seniors|aged)/);
+  const pwdMatch = lower.match(/(\d+)\s*(disabled|disabilities|wheelchair|pwd)/);
+
+  const affected_children = childrenMatch ? parseInt(childrenMatch[1], 10) : 0;
+  const affected_women = womenMatch ? parseInt(womenMatch[1], 10) : 0;
+  const affected_elderly = elderlyMatch ? parseInt(elderlyMatch[1], 10) : 0;
+  const affected_disabilities = pwdMatch ? parseInt(pwdMatch[1], 10) : 0;
+
+  if (affected_people === 0) {
+    affected_people = affected_children + affected_women + affected_elderly + affected_disabilities;
+  }
+
+  // 5. Generate concise title
+  const firstSentence = text.split(/[.!\n]/)[0].trim();
+  const title = firstSentence.length > 72
+    ? `${firstSentence.slice(0, 69)}...`
+    : firstSentence || `${category.toUpperCase()} Alert at ${location_name}`;
+
+  res.json({
+    title,
+    description: text,
+    category,
+    severity,
+    latitude,
+    longitude,
+    location_name,
+    location_matched: locationMatched,
+    affected_people,
+    affected_women,
+    affected_children,
+    affected_elderly,
+    affected_disabilities,
+    source_channel: 'whatsapp',
+  });
+});
+
+// GET 3W Coordination Matrix (Who does What, Where) + Unserved Gaps
+router.get('/coordination/3w', async (req, res) => {
+  try {
+    const deploymentsRes = await pool.query(`
+      SELECT 
+        r.id as response_id,
+        r.responder_name as who_organization,
+        r.response_type as what_sector,
+        r.resources_deployed,
+        r.status as response_status,
+        r.notes,
+        r.created_at as deployed_at,
+        i.id as incident_id,
+        i.title as incident_title,
+        i.location_name as where_location,
+        i.category,
+        i.severity,
+        i.status as incident_status,
+        i.affected_people,
+        i.affected_women,
+        i.affected_children,
+        i.affected_elderly,
+        i.affected_disabilities
+      FROM responses r
+      JOIN incidents i ON r.incident_id = i.id
+      ORDER BY r.created_at DESC
+    `);
+
+    const gapsRes = await pool.query(`
+      SELECT i.*
+      FROM incidents i
+      LEFT JOIN responses r ON r.incident_id = i.id
+      WHERE i.status != 'resolved' AND r.id IS NULL
+      ORDER BY CASE i.severity
+        WHEN 'critical' THEN 1
+        WHEN 'high' THEN 2
+        WHEN 'medium' THEN 3
+        ELSE 4
+      END, i.created_at DESC
+    `);
+
+    const saddRes = await pool.query(`
+      SELECT
+        COALESCE(SUM(affected_people), 0) as total_affected,
+        COALESCE(SUM(affected_women), 0) as total_women,
+        COALESCE(SUM(affected_children), 0) as total_children,
+        COALESCE(SUM(affected_elderly), 0) as total_elderly,
+        COALESCE(SUM(affected_disabilities), 0) as total_disabilities
+      FROM incidents
+      WHERE status != 'resolved'
+    `);
+
+    const uniqueOrgs = new Set(deploymentsRes.rows.map((d) => d.who_organization));
+
+    res.json({
+      summary: {
+        active_deployments: deploymentsRes.rows.length,
+        partner_organizations: uniqueOrgs.size,
+        unserved_gap_incidents: gapsRes.rows.length,
+        sadd: saddRes.rows[0] || {
+          total_affected: 0,
+          total_women: 0,
+          total_children: 0,
+          total_elderly: 0,
+          total_disabilities: 0,
+        },
+      },
+      deployments: deploymentsRes.rows,
+      gaps: gapsRes.rows,
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// GET HXL-Tagged Humanitarian CSV Export (UN OCHA / HDX compatible)
+router.get('/export/hxl', async (req, res) => {
+  try {
+    const result = await pool.query('SELECT * FROM incidents ORDER BY created_at DESC');
+    const publicMode = isPublicView(req);
+    const rows = publicMode ? result.rows.map(redactForPublic) : result.rows;
+
+    const headers = [
+      'Incident ID', 'Title', 'Sector / Category', 'Severity', 'Status',
+      'Location Name', 'Latitude', 'Longitude', 'Total Affected',
+      'Women Affected', 'Children Affected', 'Elderly Affected', 'PWD Affected',
+      'Responders Deployed', 'Reporting Agency', 'Source Channel', 'Reported Date'
+    ];
+    const hxlTags = [
+      '#meta+id', '#event+name', '#sector', '#severity', '#status',
+      '#loc+name', '#geo+lat', '#geo+lon', '#affected',
+      '#affected+f', '#affected+children', '#affected+elderly', '#affected+pwd',
+      '#capacity+responders', '#org+name', '#meta+source', '#date+reported'
+    ];
+
+    const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const lines = [
+      headers.map(esc).join(','),
+      hxlTags.map(esc).join(','),
+      ...rows.map((i) => [
+        i.id, i.title, i.category, i.severity, i.status,
+        i.location_name, i.latitude, i.longitude, i.affected_people || 0,
+        i.affected_women || 0, i.affected_children || 0, i.affected_elderly || 0, i.affected_disabilities || 0,
+        i.responders_count || 0, i.reporter_organization || i.reported_by, i.source_channel || 'web', i.created_at
+      ].map(esc).join(','))
+    ];
+
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename=crisis_hxl_export_${new Date().toISOString().split('T')[0]}.csv`);
+    res.send(lines.join('\r\n'));
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// GET 1-Click Executive Situation Report (SitRep) PDF
+router.get('/export/sitrep', async (req, res) => {
+  try {
+    const [incidentsRes, responsesRes] = await Promise.all([
+      pool.query('SELECT * FROM incidents ORDER BY created_at DESC'),
+      pool.query(`
+        SELECT r.*, i.location_name, i.title as incident_title
+        FROM responses r
+        JOIN incidents i ON r.incident_id = i.id
+        ORDER BY r.created_at DESC
+      `)
+    ]);
+
+    const incidents = incidentsRes.rows;
+    const responses = responsesRes.rows;
+    const active = incidents.filter((i) => i.status !== 'resolved');
+    const critical = active.filter((i) => i.severity === 'critical');
+    const resolved = incidents.filter((i) => i.status === 'resolved');
+    const totalAffected = active.reduce((s, i) => s + (Number(i.affected_people) || 0), 0);
+    const totalResponders = incidents.reduce((s, i) => s + (Number(i.responders_count) || 0), 0);
+    const totalWomen = active.reduce((s, i) => s + (Number(i.affected_women) || 0), 0);
+    const totalChildren = active.reduce((s, i) => s + (Number(i.affected_children) || 0), 0);
+    const totalElderly = active.reduce((s, i) => s + (Number(i.affected_elderly) || 0), 0);
+    const totalPwd = active.reduce((s, i) => s + (Number(i.affected_disabilities) || 0), 0);
+
+    const respondedIds = new Set(responses.map((r) => r.incident_id));
+    const unservedGaps = active.filter((i) => !respondedIds.has(i.id));
+
+    const doc = new PDFDocument({ margin: 45, size: 'A4' });
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename=Executive_SitRep_${new Date().toISOString().split('T')[0]}.pdf`);
+    doc.pipe(res);
+
+    // Header Banner
+    doc.rect(0, 0, doc.page.width, 86).fill('#1b2631');
+    doc.fillColor('#ffffff').fontSize(20).font('Helvetica-Bold').text('EXECUTIVE SITUATION REPORT (SitRep)', 45, 24);
+    doc.fontSize(10).font('Helvetica').fillColor('#d5dbdb')
+      .text(`Crisis Mapping Emergency Operations Centre  |  Generated: ${new Date().toUTCString()}`, 45, 52);
+
+    doc.moveDown(2.5);
+    doc.fillColor('#2c3e50');
+
+    // Section 1: Situation Overview
+    doc.fontSize(14).font('Helvetica-Bold').text('1. Situation Overview & Key Figures', 45);
+    doc.moveTo(45, doc.y + 3).lineTo(550, doc.y + 3).stroke('#e74c3c');
+    doc.moveDown(0.7);
+
+    doc.fontSize(10).font('Helvetica')
+      .text(`• Total Recorded Incidents: ${incidents.length}   |   Active: ${active.length}   |   Critical Active: ${critical.length}   |   Resolved: ${resolved.length}`)
+      .text(`• Active Affected Population: ${totalAffected.toLocaleString()} people   |   Total Responders Deployed: ${totalResponders}`)
+      .text(`• SADD Vulnerability Breakdown (Active): Women: ${totalWomen} | Children: ${totalChildren} | Elderly: ${totalElderly} | Persons w/ Disabilities: ${totalPwd}`)
+      .text(`• Unserved Response Gaps: ${unservedGaps.length} active incident(s) currently without a dispatched responder unit.`);
+
+    doc.moveDown(1.2);
+
+    // Section 2: Critical Priority Incidents
+    doc.fontSize(14).font('Helvetica-Bold').fillColor('#c0392b').text('2. Critical Priority Incidents (Immediate Action)');
+    doc.moveTo(45, doc.y + 3).lineTo(550, doc.y + 3).stroke('#c0392b');
+    doc.moveDown(0.7);
+    doc.fillColor('#2c3e50').fontSize(10).font('Helvetica');
+
+    if (critical.length === 0) {
+      doc.text('No active critical incidents at time of report.');
+    } else {
+      critical.forEach((inc, idx) => {
+        doc.font('Helvetica-Bold').text(`${idx + 1}. ${inc.title} [${inc.status.toUpperCase()}]`);
+        doc.font('Helvetica').text(`   Location: ${inc.location_name}  |  Category: ${inc.category}  |  Affected: ${inc.affected_people || 0}  |  Responders: ${inc.responders_count || 0}`);
+        if (inc.description) {
+          doc.fillColor('#566573').text(`   Summary: ${inc.description.slice(0, 180)}`).fillColor('#2c3e50');
+        }
+        doc.moveDown(0.4);
+      });
+    }
+
+    doc.moveDown(0.8);
+
+    // Section 3: 3W Active Partner Coordination
+    doc.fontSize(14).font('Helvetica-Bold').fillColor('#2c3e50').text('3. 3W Coordination Matrix (Who Does What, Where)');
+    doc.moveTo(45, doc.y + 3).lineTo(550, doc.y + 3).stroke('#2980b9');
+    doc.moveDown(0.7);
+    doc.fontSize(10).font('Helvetica');
+
+    if (responses.length === 0) {
+      doc.text('No responder units logged yet.');
+    } else {
+      responses.slice(0, 12).forEach((r, idx) => {
+        doc.font('Helvetica-Bold').text(`${idx + 1}. ${r.responder_name} — ${r.response_type}`);
+        doc.font('Helvetica').text(`   Where: ${r.location_name} (${r.incident_title})`);
+        if (r.resources_deployed) {
+          doc.text(`   Resources: ${r.resources_deployed}`);
+        }
+        doc.moveDown(0.3);
+      });
+    }
+
+    doc.moveDown(0.8);
+
+    // Section 4: Unserved Coverage Gaps
+    doc.fontSize(14).font('Helvetica-Bold').fillColor('#d35400').text('4. Unserved Coverage Gaps (Awaiting Dispatch)');
+    doc.moveTo(45, doc.y + 3).lineTo(550, doc.y + 3).stroke('#d35400');
+    doc.moveDown(0.7);
+    doc.fillColor('#2c3e50').fontSize(10).font('Helvetica');
+
+    if (unservedGaps.length === 0) {
+      doc.text('All active incidents currently have assigned response units.');
+    } else {
+      unservedGaps.slice(0, 10).forEach((g, idx) => {
+        doc.text(`${idx + 1}. [${g.severity.toUpperCase()}] ${g.title} — ${g.location_name} (Affected: ${g.affected_people || 0}, Status: ${g.status})`);
+      });
+    }
+
+    doc.end();
+  } catch (err) {
+    console.error('Error generating SitRep PDF:', err);
+    res.status(500).json({ error: 'Failed to generate SitRep PDF' });
+  }
+});
 
 // GET all incidents with filters
 router.get('/', async (req, res) => {
@@ -49,7 +429,8 @@ router.get('/', async (req, res) => {
     params.push(limit, offset);
 
     const result = await pool.query(query, params);
-    res.json(result.rows);
+    const rows = isPublicView(req) ? result.rows.map(redactForPublic) : result.rows;
+    res.json(rows);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -67,10 +448,18 @@ router.get('/:id', async (req, res) => {
       return res.status(404).json({ error: 'Incident not found' });
     }
 
+    const publicMode = isPublicView(req);
+    const row = publicMode ? redactForPublic(incident.rows[0]) : incident.rows[0];
+    const safeActivity = publicMode
+      ? activity.rows.map((act) => ({
+          ...act,
+          details: act.action === 'CREATED' ? 'Incident reported (source redacted — Do No Harm)' : act.details,
+        }))
+      : activity.rows;
     res.json({
-      ...incident.rows[0],
+      ...row,
       responses: responses.rows,
-      activity: activity.rows,
+      activity: safeActivity,
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -78,14 +467,19 @@ router.get('/:id', async (req, res) => {
 });
 
 // POST create new incident
-router.post('/', validateIncident, upload.single('photo'), async (req, res) => {
+router.post('/', upload.single('photo'), validateIncident, async (req, res) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) {
     return res.status(400).json({ errors: errors.array() });
   }
 
   try {
-    const { title, description, category, severity, latitude, longitude, location_name, reported_by, reporter_type, reporter_organization, reporter_contact, reporter_email, affected_people, estimated_damage } = req.body;
+    const {
+      title, description, category, severity, latitude, longitude, location_name,
+      reported_by, reporter_type, reporter_organization, reporter_contact, reporter_email,
+      affected_people, affected_women, affected_children, affected_elderly, affected_disabilities,
+      estimated_damage, source_channel
+    } = req.body;
     let photo_url = null;
 
     if (req.file) {
@@ -94,10 +488,15 @@ router.post('/', validateIncident, upload.single('photo'), async (req, res) => {
 
     const result = await pool.query(
       `INSERT INTO incidents 
-       (title, description, category, severity, latitude, longitude, location_name, reported_by, reporter_type, reporter_organization, reporter_contact, reporter_email, photo_url, affected_people, estimated_damage)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+       (title, description, category, severity, latitude, longitude, location_name, reported_by, reporter_type, reporter_organization, reporter_contact, reporter_email, photo_url, affected_people, affected_women, affected_children, affected_elderly, affected_disabilities, estimated_damage, source_channel)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
        RETURNING *`,
-      [title, description, category, severity, latitude, longitude, location_name, reported_by, reporter_type || 'individual', reporter_organization, reporter_contact, reporter_email, photo_url, affected_people || 0, estimated_damage]
+      [
+        title, description, category, severity, latitude, longitude, location_name,
+        reported_by, reporter_type || 'individual', reporter_organization, reporter_contact, reporter_email,
+        photo_url, affected_people || 0, affected_women || 0, affected_children || 0, affected_elderly || 0, affected_disabilities || 0,
+        estimated_damage, source_channel || 'web'
+      ]
     );
 
     // Log activity
@@ -180,18 +579,93 @@ router.delete('/:id', async (req, res) => {
 
 // CREATIVE OPERATIONS
 
+// PATCH quick status update
+router.patch('/:id/status', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { status } = req.body;
+    const allowed = ['reported', 'verified', 'responding', 'resolved'];
+    if (!allowed.includes(status)) {
+      return res.status(400).json({ error: 'Invalid status value' });
+    }
+
+    const result = await pool.query(
+      `UPDATE incidents SET status = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2 RETURNING *`,
+      [status, id]
+    );
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'Incident not found' });
+    }
+
+    await pool.query(
+      'INSERT INTO activity_log (incident_id, action, details) VALUES ($1, $2, $3)',
+      [id, 'STATUS_CHANGE', `Status updated to ${status.toUpperCase()}`]
+    );
+
+    res.json(result.rows[0]);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST deploy responder unit to incident
+router.post('/:id/responses', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { responder_name, response_type, resources_deployed, notes, team_size = 4 } = req.body;
+
+    if (!responder_name || !response_type) {
+      return res.status(400).json({ error: 'responder_name and response_type are required' });
+    }
+
+    const check = await pool.query('SELECT id, status FROM incidents WHERE id = $1', [id]);
+    if (check.rows.length === 0) {
+      return res.status(404).json({ error: 'Incident not found' });
+    }
+
+    const responseRow = await pool.query(
+      `INSERT INTO responses (incident_id, responder_name, response_type, status, resources_deployed, notes)
+       VALUES ($1, $2, $3, 'active', $4, $5)
+       RETURNING *`,
+      [id, responder_name.trim(), response_type.trim(), resources_deployed || '', notes || '']
+    );
+
+    const addedCount = Math.max(1, parseInt(team_size, 10) || 4);
+    const nextStatus = check.rows[0].status === 'reported' || check.rows[0].status === 'verified' ? 'responding' : check.rows[0].status;
+
+    await pool.query(
+      `UPDATE incidents
+       SET responders_count = COALESCE(responders_count, 0) + $1,
+           status = $2,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = $3`,
+      [addedCount, nextStatus, id]
+    );
+
+    await pool.query(
+      'INSERT INTO activity_log (incident_id, action, details) VALUES ($1, $2, $3)',
+      [id, 'DISPATCHED', `${responder_name.trim()} (${response_type.trim()}, +${addedCount} personnel) deployed${resources_deployed ? ` with ${resources_deployed}` : ''}`]
+    );
+
+    res.status(201).json(responseRow.rows[0]);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // POST Bulk status update
 router.post('/bulk/update-status', async (req, res) => {
   try {
     const { incident_ids, new_status } = req.body;
 
-    if (!Array.isArray(incident_ids) || !new_status) {
+    if (!Array.isArray(incident_ids) || incident_ids.length === 0 || !new_status) {
       return res.status(400).json({ error: 'Invalid request' });
     }
 
+    const placeholders = incident_ids.map((_, i) => `$${i + 2}`).join(', ');
     const result = await pool.query(
-      `UPDATE incidents SET status = $1 WHERE id = ANY($2) RETURNING id, status`,
-      [new_status, incident_ids]
+      `UPDATE incidents SET status = $1, updated_at = CURRENT_TIMESTAMP WHERE id IN (${placeholders}) RETURNING id, status`,
+      [new_status, ...incident_ids]
     );
 
     res.json({ updated: result.rows.length, incidents: result.rows });

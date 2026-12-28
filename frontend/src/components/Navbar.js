@@ -1,9 +1,9 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import './Navbar.css';
-import { FiMapPin, FiPlus, FiList, FiActivity, FiMail, FiSettings, FiAlertTriangle } from 'react-icons/fi';
+import { FiMapPin, FiPlus, FiList, FiActivity, FiMail, FiSettings, FiAlertTriangle, FiLayers, FiShield } from 'react-icons/fi';
 
-function Navbar({ onContactClick }) {
+function Navbar({ onContactClick, role = 'eoc', onRoleChange }) {
   return (
     <nav className="navbar">
       <div className="navbar-container">
@@ -22,6 +22,11 @@ function Navbar({ onContactClick }) {
             </Link>
           </li>
           <li className="nav-item">
+            <Link to="/coordination" className="nav-link">
+              <FiLayers /> 3W &amp; SitRep
+            </Link>
+          </li>
+          <li className="nav-item">
             <Link to="/incidents" className="nav-link">
               <FiList /> Incidents
             </Link>
@@ -35,6 +40,16 @@ function Navbar({ onContactClick }) {
             <Link to="/admin/contacts" className="nav-link">
               <FiSettings /> Contacts
             </Link>
+          </li>
+          <li className="nav-item">
+            <button
+              type="button"
+              onClick={() => onRoleChange && onRoleChange(role === 'eoc' ? 'public' : 'eoc')}
+              className={`nav-link role-toggle-btn ${role === 'public' ? 'is-public' : 'is-eoc'}`}
+              title="Toggle between EOC Commander (full PII) and Public View (Do No Harm redaction)"
+            >
+              <FiShield /> {role === 'public' ? 'Public (Redacted)' : 'EOC Commander'}
+            </button>
           </li>
           <li className="nav-item">
             <Link to="/report" className="nav-link nav-link-btn">

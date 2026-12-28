@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import Navbar from './components/Navbar';
 import ContactModal from './components/ContactModal';
@@ -9,49 +9,62 @@ import ReportIncident from './pages/ReportIncident';
 import Map from './pages/Map';
 import ContactsAdmin from './pages/ContactsAdmin';
 import IncidentsAdmin from './pages/IncidentsAdmin';
+import CoordinationHub from './pages/CoordinationHub';
 import './App.css';
 
 function App() {
   const [incidents, setIncidents] = useState([]);
-  const [loading, setLoading] = useState(false);
   const [isContactModalOpen, setIsContactModalOpen] = useState(false);
+  const [role, setRole] = useState(() => localStorage.getItem('crisis_role') || 'eoc');
 
-  const fetchIncidents = async () => {
+  const handleRoleChange = (nextRole) => {
+    setRole(nextRole);
+    localStorage.setItem('crisis_role', nextRole);
+  };
+
+  const fetchIncidents = useCallback(async () => {
     try {
-      setLoading(true);
-      const response = await fetch('/api/incidents');
+      const response = await fetch(`/api/incidents?role=${role}`, {
+        headers: { 'x-role': role },
+      });
       const data = await response.json();
-      setIncidents(data);
+      if (Array.isArray(data)) {
+        setIncidents(data);
+      }
     } catch (error) {
       console.error('Error fetching incidents:', error);
-    } finally {
-      setLoading(false);
     }
-  };
+  }, [role]);
 
   useEffect(() => {
     fetchIncidents();
-    // Refresh incidents every 30 seconds
     const interval = setInterval(fetchIncidents, 30000);
     return () => clearInterval(interval);
-  }, []);
+  }, [fetchIncidents]);
 
   const handleContactSuccess = (contact) => {
     console.log('Contact registered:', contact);
-    // You can add additional logic here, like showing a toast notification
   };
 
   return (
     <BrowserRouter>
       <div className="app">
-        <Navbar onContactClick={() => setIsContactModalOpen(true)} />
+        <Navbar
+          onContactClick={() => setIsContactModalOpen(true)}
+          role={role}
+          onRoleChange={handleRoleChange}
+        />
         <main className="main-content">
           <Routes>
             <Route path="/" element={<Dashboard incidents={incidents} />} />
-            <Route path="/incidents" element={<IncidentsList incidents={incidents} onRefresh={fetchIncidents} />} />
-            <Route path="/incidents/:id" element={<IncidentDetail />} />
-            <Route path="/report" element={<ReportIncident onIncidentCreated={fetchIncidents} />} />
             <Route path="/map" element={<Map incidents={incidents} />} />
+            <Route
+              path="/coordination"
+              element={<CoordinationHub incidents={incidents} role={role} onRefresh={fetchIncidents} />}
+            />
+            <Route path="/incidents" element={<IncidentsList incidents={incidents} onRefresh={fetchIncidents} />} />
+            <Route path="/incidents/:id" element={<IncidentDetail role={role} />} />
+            <Route path="/report" element={<ReportIncident onIncidentCreated={fetchIncidents} />} />
             <Route path="/admin/contacts" element={<ContactsAdmin />} />
             <Route path="/admin/incidents" element={<IncidentsAdmin />} />
           </Routes>

@@ -48,6 +48,31 @@ function initializeDatabase() {
       else console.log('✅ Incidents table ready');
     });
 
+    // Ensure newer columns exist on pre-existing SQLite databases
+    const requiredIncidentCols = [
+      { name: 'reporter_type', def: "VARCHAR(50) DEFAULT 'individual'" },
+      { name: 'reporter_organization', def: 'VARCHAR(255)' },
+      { name: 'reporter_contact', def: 'VARCHAR(20)' },
+      { name: 'reporter_email', def: 'VARCHAR(255)' },
+      { name: 'affected_women', def: 'INTEGER DEFAULT 0' },
+      { name: 'affected_children', def: 'INTEGER DEFAULT 0' },
+      { name: 'affected_elderly', def: 'INTEGER DEFAULT 0' },
+      { name: 'affected_disabilities', def: 'INTEGER DEFAULT 0' },
+      { name: 'source_channel', def: "VARCHAR(50) DEFAULT 'web'" },
+    ];
+    db.all('PRAGMA table_info(incidents)', [], (err, cols) => {
+      if (err || !cols) return;
+      const existingNames = new Set(cols.map((c) => c.name));
+      requiredIncidentCols.forEach((col) => {
+        if (!existingNames.has(col.name)) {
+          db.run(`ALTER TABLE incidents ADD COLUMN ${col.name} ${col.def}`, (alterErr) => {
+            if (alterErr) console.error(`Error adding column ${col.name}:`, alterErr);
+            else console.log(`✅ Migrated incidents table: added ${col.name}`);
+          });
+        }
+      });
+    });
+
     // Create responses table
     db.run(`
       CREATE TABLE IF NOT EXISTS responses (
@@ -97,7 +122,36 @@ function initializeDatabase() {
       if (err) console.error('Error creating contacts table:', err);
       else console.log('✅ Contacts table ready');
     });
+
+    // Create privacy-safe product outcomes telemetry table (for Stitch Loop & grant metrics)
+    db.run(`
+      CREATE TABLE IF NOT EXISTS telemetry_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        event_name VARCHAR(100) NOT NULL,
+        route VARCHAR(255),
+        duration_ms INTEGER,
+        metadata TEXT,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      )
+    `, (err) => {
+      if (err) console.error('Error creating telemetry_events table:', err);
+      else console.log('✅ Telemetry table ready');
+    });
   });
+}
+
+// Translate PostgreSQL-style $1, $2 placeholders to SQLite ? placeholders
+function normalizeSqlAndParams(sql, params) {
+  if (!Array.isArray(params) || params.length === 0 || !/\$\d+/.test(sql)) {
+    return { sql, params: params || [] };
+  }
+  const newParams = [];
+  const newSql = sql.replace(/\$(\d+)/g, (_, numStr) => {
+    const idx = parseInt(numStr, 10) - 1;
+    newParams.push(params[idx]);
+    return '?';
+  });
+  return { sql: newSql, params: newParams };
 }
 
 // Wrap query method to match pg Pool interface
@@ -111,9 +165,11 @@ const pool = {
       params = [];
     }
 
+    const normalized = normalizeSqlAndParams(sql, params);
+
     if (callback) {
       // Callback style
-      db.all(sql, params, (err, rows) => {
+      db.all(normalized.sql, normalized.params, (err, rows) => {
         if (err) {
           callback(err);
         } else {
@@ -123,7 +179,7 @@ const pool = {
     } else {
       // Promise style
       return new Promise((resolve, reject) => {
-        db.all(sql, params || [], (err, rows) => {
+        db.all(normalized.sql, normalized.params, (err, rows) => {
           if (err) {
             reject(err);
           } else {
@@ -142,8 +198,10 @@ const pool = {
       params = [];
     }
 
+    const normalized = normalizeSqlAndParams(sql, params);
+
     if (callback) {
-      db.run(sql, params, function(err) {
+      db.run(normalized.sql, normalized.params, function(err) {
         if (err) {
           callback(err);
         } else {
@@ -152,7 +210,7 @@ const pool = {
       });
     } else {
       return new Promise((resolve, reject) => {
-        db.run(sql, params, function(err) {
+        db.run(normalized.sql, normalized.params, function(err) {
           if (err) {
             reject(err);
           } else {

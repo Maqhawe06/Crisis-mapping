@@ -76,11 +76,14 @@ router.get('/recent-activity', async (req, res) => {
 router.get('/trends', async (req, res) => {
   try {
     const result = await pool.query(`
-      SELECT DATE(created_at) as date, COUNT(*) as count
-      FROM incidents
-      GROUP BY DATE(created_at)
-      ORDER BY date DESC
-      LIMIT 30
+      SELECT date, count FROM (
+        SELECT DATE(created_at) as date, COUNT(*) as count
+        FROM incidents
+        GROUP BY DATE(created_at)
+        ORDER BY date DESC
+        LIMIT 30
+      ) sub
+      ORDER BY date ASC
     `);
     res.json(result.rows);
   } catch (err) {
