@@ -2,7 +2,7 @@ const sqlite3 = require('sqlite3').verbose();
 const path = require('path');
 
 // Use SQLite for development (no PostgreSQL needed!)
-const dbPath = path.join(__dirname, '../../crisis_mapping.db');
+const dbPath = process.env.SQLITE_DB_PATH || path.join(__dirname, '../../crisis_mapping.db');
 
 let db;
 const dbReady = new Promise((resolve, reject) => {
