@@ -19,7 +19,7 @@ const dbReady = new Promise((resolve, reject) => {
 
 function runStatement(sql, params = []) {
   return new Promise((resolve, reject) => {
-    db.run(sql, params, function(err) {
+    db.run(sql, params, function (err) {
       if (err) {
         reject(err);
       } else {
@@ -247,7 +247,7 @@ const pool = {
     const normalized = normalizeSqlAndParams(sql, params);
 
     if (callback) {
-      db.run(normalized.sql, normalized.params, function(err) {
+      db.run(normalized.sql, normalized.params, function (err) {
         if (err) {
           callback(err);
         } else {
@@ -256,7 +256,7 @@ const pool = {
       });
     } else {
       return new Promise((resolve, reject) => {
-        db.run(normalized.sql, normalized.params, function(err) {
+        db.run(normalized.sql, normalized.params, function (err) {
           if (err) {
             reject(err);
           } else {
@@ -282,7 +282,7 @@ const pool = {
         }
       });
     });
-  }
+  },
 };
 
 module.exports = pool;

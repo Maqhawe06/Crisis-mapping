@@ -208,7 +208,8 @@ function ContactModal({ isOpen, onClose, onSuccess }) {
           ) : (
             <>
               <p className="modal-description">
-                Register to receive important updates about crisis situations, emergency alerts, and response efforts in your community.
+                Register to receive important updates about crisis situations, emergency alerts, and
+                response efforts in your community.
               </p>
 
               <form onSubmit={handleSubmit} className="contact-form">

@@ -74,7 +74,10 @@ describe('offlineQueue utilities', () => {
   });
 
   test('enqueueOfflineReport preserves backward-compatible key and records optional photo flag', () => {
-    const entry = enqueueOfflineReport({ title: 'Bridge collapse', location_name: 'Khami' }, { hadPhoto: true });
+    const entry = enqueueOfflineReport(
+      { title: 'Bridge collapse', location_name: 'Khami' },
+      { hadPhoto: true }
+    );
     const stored = JSON.parse(localStorage.getItem(QUEUE_KEY));
 
     expect(stored).toHaveLength(1);

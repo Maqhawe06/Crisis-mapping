@@ -4,3 +4,7 @@ uploads/
 *.log
 dist/
 build/
+*.db
+*.sqlite
+*.sqlite3
+*.sqlite*

@@ -3,44 +3,59 @@
 // and falls back seamlessly to the local multilingual parser when offline or unconfigured.
 
 const ALLOWED_CATEGORIES = new Set([
-  'flood', 'earthquake', 'fire', 'conflict', 'displacement', 'disease', 'infrastructure', 'other'
+  'flood',
+  'earthquake',
+  'fire',
+  'conflict',
+  'displacement',
+  'disease',
+  'infrastructure',
+  'other',
 ]);
 const ALLOWED_SEVERITIES = new Set(['low', 'medium', 'high', 'critical']);
 
 // Local gazetteer for Bulawayo, Matabeleland & Zimbabwe
 const KNOWN_LOCATIONS = [
   { key: 'khami', name: 'Khami / Pumula South, Bulawayo', lat: -20.1492, lng: 28.4981 },
-  { key: 'pumula', name: 'Pumula, Bulawayo', lat: -20.1550, lng: 28.4900 },
+  { key: 'pumula', name: 'Pumula, Bulawayo', lat: -20.155, lng: 28.49 },
   { key: 'cowdray', name: 'Cowdray Park, Bulawayo', lat: -20.0885, lng: 28.5162 },
   { key: 'luveve', name: 'Luveve, Bulawayo', lat: -20.1114, lng: 28.5256 },
-  { key: 'nkulumane', name: 'Nkulumane, Bulawayo', lat: -20.1865, lng: 28.5290 },
-  { key: 'nketa', name: 'Nketa, Bulawayo', lat: -20.2010, lng: 28.5410 },
-  { key: 'makokoba', name: 'Makokoba, Bulawayo', lat: -20.1620, lng: 28.5540 },
+  { key: 'nkulumane', name: 'Nkulumane, Bulawayo', lat: -20.1865, lng: 28.529 },
+  { key: 'nketa', name: 'Nketa, Bulawayo', lat: -20.201, lng: 28.541 },
+  { key: 'makokoba', name: 'Makokoba, Bulawayo', lat: -20.162, lng: 28.554 },
   { key: 'mpilo', name: 'Mpilo / Mzilikazi, Bulawayo', lat: -20.1355, lng: 28.5678 },
-  { key: 'mzilikazi', name: 'Mzilikazi, Bulawayo', lat: -20.1420, lng: 28.5620 },
-  { key: 'matobo', name: 'Matobo Hills, Matabeleland South', lat: -20.4310, lng: 28.5120 },
-  { key: 'umguza', name: 'Umguza Crossing, Victoria Falls Rd', lat: -20.0680, lng: 28.5910 },
-  { key: 'hillside', name: 'Hillside, Bulawayo', lat: -20.1940, lng: 28.6095 },
+  { key: 'mzilikazi', name: 'Mzilikazi, Bulawayo', lat: -20.142, lng: 28.562 },
+  { key: 'matobo', name: 'Matobo Hills, Matabeleland South', lat: -20.431, lng: 28.512 },
+  { key: 'umguza', name: 'Umguza Crossing, Victoria Falls Rd', lat: -20.068, lng: 28.591 },
+  { key: 'hillside', name: 'Hillside, Bulawayo', lat: -20.194, lng: 28.6095 },
   { key: 'belmont', name: 'Belmont Industrial, Bulawayo', lat: -20.1725, lng: 28.5742 },
   { key: 'egodini', name: 'Egodini / CBD, Bulawayo', lat: -20.1538, lng: 28.5835 },
-  { key: 'cbd', name: 'Bulawayo CBD', lat: -20.1500, lng: 28.5833 },
-  { key: 'kumalo', name: 'Suburbs / Kumalo, Bulawayo', lat: -20.1450, lng: 28.6040 },
-  { key: 'entumbane', name: 'Entumbane, Bulawayo', lat: -20.1280, lng: 28.5450 },
-  { key: 'emakhandeni', name: 'Emakhandeni, Bulawayo', lat: -20.1180, lng: 28.5140 },
-  { key: 'tsholotsho', name: 'Tsholotsho District', lat: -19.7700, lng: 27.7500 },
-  { key: 'gwanda', name: 'Gwanda, Matabeleland South', lat: -20.9333, lng: 29.0000 },
-  { key: 'lupane', name: 'Lupane, Matabeleland North', lat: -18.9315, lng: 27.8070 },
-  { key: 'beitbridge', name: 'Beitbridge, Matabeleland South', lat: -22.2167, lng: 30.0000 },
-  { key: 'hwange', name: 'Hwange, Matabeleland North', lat: -18.3647, lng: 26.5000 },
-  { key: 'chimanimani', name: 'Chimanimani, Manicaland', lat: -19.8000, lng: 32.8667 },
+  { key: 'cbd', name: 'Bulawayo CBD', lat: -20.15, lng: 28.5833 },
+  { key: 'kumalo', name: 'Suburbs / Kumalo, Bulawayo', lat: -20.145, lng: 28.604 },
+  { key: 'entumbane', name: 'Entumbane, Bulawayo', lat: -20.128, lng: 28.545 },
+  { key: 'emakhandeni', name: 'Emakhandeni, Bulawayo', lat: -20.118, lng: 28.514 },
+  { key: 'tsholotsho', name: 'Tsholotsho District', lat: -19.77, lng: 27.75 },
+  { key: 'gwanda', name: 'Gwanda, Matabeleland South', lat: -20.9333, lng: 29.0 },
+  { key: 'lupane', name: 'Lupane, Matabeleland North', lat: -18.9315, lng: 27.807 },
+  { key: 'beitbridge', name: 'Beitbridge, Matabeleland South', lat: -22.2167, lng: 30.0 },
+  { key: 'hwange', name: 'Hwange, Matabeleland North', lat: -18.3647, lng: 26.5 },
+  { key: 'chimanimani', name: 'Chimanimani, Manicaland', lat: -19.8, lng: 32.8667 },
   { key: 'harare', name: 'Harare Metro', lat: -17.8252, lng: 31.0335 },
 ];
 
 function detectLanguageLocal(lower) {
-  if (/\b(phuthuma|impophoma|zamanzi|ibholoho|abantwana|imuli|sidinga|izikepe|masinyane|umlilo|amanzi|ogogo)\b/.test(lower)) {
+  if (
+    /\b(phuthuma|impophoma|zamanzi|ibholoho|abantwana|imuli|sidinga|izikepe|masinyane|umlilo|amanzi|ogogo)\b/.test(
+      lower
+    )
+  ) {
     return 'IsiNdebele';
   }
-  if (/\b(chimbi|mvura|yakawanda|yaputsa|pombi|vanhu|madzimai|nevana|avana|njodzi|yekolera|moto|zambuko)\b/.test(lower)) {
+  if (
+    /\b(chimbi|mvura|yakawanda|yaputsa|pombi|vanhu|madzimai|nevana|avana|njodzi|yekolera|moto|zambuko)\b/.test(
+      lower
+    )
+  ) {
     return 'ChiShona';
   }
   return 'English';
@@ -49,7 +64,7 @@ function detectLanguageLocal(lower) {
 function matchGazetteer(text) {
   const lower = text.toLowerCase();
   const coordMatch = text.match(/(-?\d{1,2}\.\d{3,})\s*[,\s]\s*(-?\d{1,3}\.\d{3,})/);
-  let latitude = -20.1500;
+  let latitude = -20.15;
   let longitude = 28.5833;
   let location_name = 'Bulawayo (Unpinned - Verify on Map)';
   let locationMatched = false;
@@ -82,27 +97,55 @@ function parseWithLocalMultilingualFallback(text, fallbackReason = null) {
 
   // 1. Category detection (English + IsiNdebele + ChiShona)
   let category = 'other';
-  if (/(flood|water rising|submerged|river|bridge washed|overflow|cyclone|impophoma|ibholoho|zambuko|mafashamu)/.test(lower)) {
+  if (
+    /(flood|water rising|submerged|river|bridge washed|overflow|cyclone|impophoma|ibholoho|zambuko|mafashamu)/.test(
+      lower
+    )
+  ) {
     category = 'flood';
-  } else if (/(fire|wildfire|veld|burning|flames|smoke|blaze|umlilo|moto|kutsva|iyatsha)/.test(lower)) {
+  } else if (
+    /(fire|wildfire|veld|burning|flames|smoke|blaze|umlilo|moto|kutsva|iyatsha)/.test(lower)
+  ) {
     category = 'fire';
-  } else if (/(cholera|diarrhea|outbreak|clinic|vaccine|malaria|disease|epidemic|medical|kolera|ikholera|chirwere|umkhuhlane)/.test(lower)) {
+  } else if (
+    /(cholera|diarrhea|outbreak|clinic|vaccine|malaria|disease|epidemic|medical|kolera|ikholera|chirwere|umkhuhlane)/.test(
+      lower
+    )
+  ) {
     category = 'disease';
-  } else if (/(pipe|water main|power|transformer|blackout|culvert|road|sinkhole|substation|outage|pombi|impompi|magetsi|amagezi)/.test(lower)) {
+  } else if (
+    /(pipe|water main|power|transformer|blackout|culvert|road|sinkhole|substation|outage|pombi|impompi|magetsi|amagezi)/.test(
+      lower
+    )
+  ) {
     category = 'infrastructure';
-  } else if (/(displaced|shelter|homeless|roof|evacuat|tents|blankets|tarpaulin|izingubo|magumbeze|imba|izindlu)/.test(lower)) {
+  } else if (
+    /(displaced|shelter|homeless|roof|evacuat|tents|blankets|tarpaulin|izingubo|magumbeze|imba|izindlu)/.test(
+      lower
+    )
+  ) {
     category = 'displacement';
   } else if (/(tremor|earthquake|quake|seismic|kudengenyeka|ukuzamazama)/.test(lower)) {
     category = 'earthquake';
-  } else if (/(clash|riot|conflict|violence|armed|dispute|crowd|odlakela|mhirizhonga)/.test(lower)) {
+  } else if (
+    /(clash|riot|conflict|violence|armed|dispute|crowd|odlakela|mhirizhonga)/.test(lower)
+  ) {
     category = 'conflict';
   }
 
   // 2. Severity detection (English + IsiNdebele + ChiShona)
   let severity = 'medium';
-  if (/(urgent|critical|sos|emergency|life.?threatening|trapped|stranded|collapsed|fatal|immediately|phuthuma|masinyane|zivalelwe|bavalelwe|chimbi|njodzi)/.test(lower)) {
+  if (
+    /(urgent|critical|sos|emergency|life.?threatening|trapped|stranded|collapsed|fatal|immediately|phuthuma|masinyane|zivalelwe|bavalelwe|chimbi|njodzi)/.test(
+      lower
+    )
+  ) {
     severity = 'critical';
-  } else if (/(major|heavy|serious|high|hundreds|burst|outbreak|evacuat|need|yaputsa|sidinga|yakawanda)/.test(lower)) {
+  } else if (
+    /(major|heavy|serious|high|hundreds|burst|outbreak|evacuat|need|yaputsa|sidinga|yakawanda)/.test(
+      lower
+    )
+  ) {
     severity = 'high';
   } else if (/(minor|small|contained|resolved|low)/.test(lower)) {
     severity = 'low';
@@ -113,7 +156,9 @@ function parseWithLocalMultilingualFallback(text, fallbackReason = null) {
 
   // 4. Affected people & SADD extraction (handles both "65 families" and Ndebele/Shona "imuli ezingu-50" / "vanhu vanosvika 400")
   let affected_people = 0;
-  const engPeople = lower.match(/(\d[\d,]*)\s*(people|persons|residents|families|households|stranded|affected|villagers|commuters)/);
+  const engPeople = lower.match(
+    /(\d[\d,]*)\s*(people|persons|residents|families|households|stranded|affected|villagers|commuters)/
+  );
   const localFamilies = lower.match(/(?:imuli|mhuri)[^\d]{0,18}(\d[\d,]*)/);
   const localPeople = lower.match(/(?:abantu|vanhu)[^\d]{0,18}(\d[\d,]*)/);
 
@@ -163,9 +208,10 @@ function parseWithLocalMultilingualFallback(text, fallbackReason = null) {
     translated_summary = `[Auto-translated from ${detected_language}] ${severity.toUpperCase()} ${category} incident at ${location_name}. Estimated affected: ${affected_people} (Women: ${affected_women}, Children: ${affected_children}, Elderly: ${affected_elderly}, PWD: ${affected_disabilities}).`;
   } else {
     const firstSentence = text.split(/[.!\n]/)[0].trim();
-    title = firstSentence.length > 72
-      ? `${firstSentence.slice(0, 69)}...`
-      : firstSentence || `${category.toUpperCase()} Alert at ${location_name}`;
+    title =
+      firstSentence.length > 72
+        ? `${firstSentence.slice(0, 69)}...`
+        : firstSentence || `${category.toUpperCase()} Alert at ${location_name}`;
   }
 
   const description = translated_summary
@@ -201,7 +247,10 @@ async function callOpenRouterResponses(text) {
     return null;
   }
 
-  const baseUrl = (process.env.OPENROUTER_BASE_URL || 'https://openrouter.ai/api/v1').replace(/\/+$/, '');
+  const baseUrl = (process.env.OPENROUTER_BASE_URL || 'https://openrouter.ai/api/v1').replace(
+    /\/+$/,
+    ''
+  );
   const model = (process.env.OPENROUTER_MODEL || 'openrouter/free').trim();
   const visibility = (process.env.OPENROUTER_APP_VISIBILITY || 'hidden').trim();
 
@@ -258,7 +307,8 @@ ${text}
     const data = await response.json();
 
     if (!response.ok || data.status !== 'completed') {
-      const errMsg = data?.error?.message || `OpenRouter HTTP ${response.status} (${data?.status || 'failed'})`;
+      const errMsg =
+        data?.error?.message || `OpenRouter HTTP ${response.status} (${data?.status || 'failed'})`;
       throw new Error(errMsg);
     }
 
@@ -283,7 +333,10 @@ ${text}
     }
 
     // Strip optional markdown fences if model included them
-    const cleaned = outputText.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '');
+    const cleaned = outputText
+      .trim()
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/\s*```$/i, '');
     const parsed = JSON.parse(cleaned);
 
     const gazetteer = matchGazetteer(`${text} ${parsed.location_name || ''}`);
@@ -306,15 +359,16 @@ ${text}
       : hasAiCoords
         ? parsed.longitude
         : gazetteer.longitude;
-    const location_name =
-      gazetteer.locationMatched
-        ? gazetteer.location_name
-        : parsed.location_name || gazetteer.location_name;
+    const location_name = gazetteer.locationMatched
+      ? gazetteer.location_name
+      : parsed.location_name || gazetteer.location_name;
 
     const category = ALLOWED_CATEGORIES.has(parsed.category) ? parsed.category : 'other';
     const severity = ALLOWED_SEVERITIES.has(parsed.severity) ? parsed.severity : 'medium';
     const detected_language = parsed.detected_language || 'English';
-    const translated_summary = parsed.translated_summary ? String(parsed.translated_summary).trim() : null;
+    const translated_summary = parsed.translated_summary
+      ? String(parsed.translated_summary).trim()
+      : null;
 
     const toNonNegInt = (v) => Math.max(0, parseInt(v, 10) || 0);
     const affected_women = toNonNegInt(parsed.affected_women);
@@ -333,7 +387,10 @@ ${text}
         : text;
 
     return {
-      title: String(parsed.title || `${category.toUpperCase()} Alert — ${location_name}`).slice(0, 120),
+      title: String(parsed.title || `${category.toUpperCase()} Alert — ${location_name}`).slice(
+        0,
+        120
+      ),
       description,
       translated_summary,
       detected_language,
@@ -365,13 +422,19 @@ async function parseFieldMessage(message) {
   }
 
   if (!process.env.OPENROUTER_API_KEY) {
-    return parseWithLocalMultilingualFallback(text, 'OPENROUTER_API_KEY not configured — using offline multilingual parser');
+    return parseWithLocalMultilingualFallback(
+      text,
+      'OPENROUTER_API_KEY not configured — using offline multilingual parser'
+    );
   }
 
   try {
     const aiResult = await callOpenRouterResponses(text);
     if (aiResult) return aiResult;
-    return parseWithLocalMultilingualFallback(text, 'OpenRouter unavailable — using offline multilingual parser');
+    return parseWithLocalMultilingualFallback(
+      text,
+      'OpenRouter unavailable — using offline multilingual parser'
+    );
   } catch (err) {
     console.warn('OpenRouter parse fallback triggered:', err.message);
     return parseWithLocalMultilingualFallback(text, `OpenRouter fallback (${err.message})`);

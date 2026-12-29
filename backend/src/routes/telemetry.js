@@ -26,10 +26,18 @@ router.post('/event', async (req, res) => {
       return res.status(400).json({ error: 'Invalid or unsupported event_name' });
     }
 
-    const safeMeta = JSON.stringify(metadata && typeof metadata === 'object' ? metadata : {}).slice(0, 500);
+    const safeMeta = JSON.stringify(metadata && typeof metadata === 'object' ? metadata : {}).slice(
+      0,
+      500
+    );
     await pool.run(
       `INSERT INTO telemetry_events (event_name, route, duration_ms, metadata) VALUES ($1, $2, $3, $4)`,
-      [event_name, String(route).slice(0, 255), duration_ms ? parseInt(duration_ms, 10) : null, safeMeta]
+      [
+        event_name,
+        String(route).slice(0, 255),
+        duration_ms ? parseInt(duration_ms, 10) : null,
+        safeMeta,
+      ]
     );
 
     res.status(201).json({ ok: true });

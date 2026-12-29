@@ -1,9 +1,32 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Link } from 'react-router-dom';
-import { LineChart, Line, PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
+import {
+  LineChart,
+  Line,
+  PieChart,
+  Pie,
+  Cell,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  Legend,
+  ResponsiveContainer,
+} from 'recharts';
 import './Dashboard.css';
 
-const CATEGORY_COLORS = ['#e74c3c', '#f39c12', '#3498db', '#27ae60', '#9b59b6', '#e67e22', '#1abc9c', '#34495e'];
+const CATEGORY_COLORS = [
+  '#e74c3c',
+  '#f39c12',
+  '#3498db',
+  '#27ae60',
+  '#9b59b6',
+  '#e67e22',
+  '#1abc9c',
+  '#34495e',
+];
 const SEVERITY_COLORS = {
   critical: '#c0392b',
   high: '#e67e22',
@@ -42,9 +65,7 @@ function Dashboard({ incidents }) {
     setIsLoading(true);
 
     try {
-      const responses = await Promise.all(
-        DASHBOARD_ENDPOINTS.map((endpoint) => fetch(endpoint))
-      );
+      const responses = await Promise.all(DASHBOARD_ENDPOINTS.map((endpoint) => fetch(endpoint)));
 
       const failedResponse = responses.find((response) => !response.ok);
       if (failedResponse) {
@@ -62,9 +83,8 @@ function Dashboard({ incidents }) {
         );
       }
 
-      const [summaryData, categoriesData, severitiesData, trendsData, regionsData] = await Promise.all(
-        responses.map((response) => response.json())
-      );
+      const [summaryData, categoriesData, severitiesData, trendsData, regionsData] =
+        await Promise.all(responses.map((response) => response.json()));
 
       if (!summaryData || typeof summaryData !== 'object' || Array.isArray(summaryData)) {
         throw new Error('Dashboard summary returned an unexpected response format.');
@@ -140,8 +160,12 @@ function Dashboard({ incidents }) {
           <p className="dashboard-subtitle">Live situational overview & operational metrics</p>
         </div>
         <div className="dashboard-quick-actions">
-          <Link to="/map" className="quick-action-btn primary">Open Tactical Map</Link>
-          <Link to="/report" className="quick-action-btn secondary">+ Report Incident</Link>
+          <Link to="/map" className="quick-action-btn primary">
+            Open Tactical Map
+          </Link>
+          <Link to="/report" className="quick-action-btn secondary">
+            + Report Incident
+          </Link>
         </div>
       </div>
 
@@ -169,7 +193,10 @@ function Dashboard({ incidents }) {
           <div className="alert-banner-left">
             <span className="alert-pulse-dot" />
             <div>
-              <strong>{criticalActive.length} Active Critical {criticalActive.length === 1 ? 'Incident' : 'Incidents'} Requiring Attention</strong>
+              <strong>
+                {criticalActive.length} Active Critical{' '}
+                {criticalActive.length === 1 ? 'Incident' : 'Incidents'} Requiring Attention
+              </strong>
               <div className="alert-links">
                 {criticalActive.slice(0, 3).map((item) => (
                   <Link key={item.id} to={`/incidents/${item.id}`} className="alert-chip">
@@ -214,13 +241,17 @@ function Dashboard({ incidents }) {
         <div className="dashboard-empty-state">
           <h2>No incidents reported yet</h2>
           <p>
-            Your command dashboard is connected and ready. Report your first incident to
-            populate category breakdowns, severity charts, 30-day trends, and affected
-            region summaries, or open the tactical map to inspect coverage.
+            Your command dashboard is connected and ready. Report your first incident to populate
+            category breakdowns, severity charts, 30-day trends, and affected region summaries, or
+            open the tactical map to inspect coverage.
           </p>
           <div className="empty-state-actions">
-            <Link to="/report" className="empty-state-btn primary">Report First Incident</Link>
-            <Link to="/map" className="empty-state-btn secondary">Open Tactical Map</Link>
+            <Link to="/report" className="empty-state-btn primary">
+              Report First Incident
+            </Link>
+            <Link to="/map" className="empty-state-btn secondary">
+              Open Tactical Map
+            </Link>
           </div>
         </div>
       ) : (
@@ -243,7 +274,10 @@ function Dashboard({ incidents }) {
                     nameKey="category"
                   >
                     {categories.map((entry, index) => (
-                      <Cell key={`cell-${index}`} fill={CATEGORY_COLORS[index % CATEGORY_COLORS.length]} />
+                      <Cell
+                        key={`cell-${index}`}
+                        fill={CATEGORY_COLORS[index % CATEGORY_COLORS.length]}
+                      />
                     ))}
                   </Pie>
                   <Tooltip />
@@ -261,7 +295,10 @@ function Dashboard({ incidents }) {
                   <Tooltip />
                   <Bar dataKey="count" radius={[6, 6, 0, 0]}>
                     {severities.map((entry, index) => (
-                      <Cell key={`sev-${index}`} fill={SEVERITY_COLORS[entry.severity] || '#e74c3c'} />
+                      <Cell
+                        key={`sev-${index}`}
+                        fill={SEVERITY_COLORS[entry.severity] || '#e74c3c'}
+                      />
                     ))}
                   </Bar>
                 </BarChart>
@@ -296,18 +333,26 @@ function Dashboard({ incidents }) {
             <div className="chart">
               <div className="section-header-row">
                 <h2>Live Incident Feed</h2>
-                <Link to="/incidents" className="view-all-link">View All →</Link>
+                <Link to="/incidents" className="view-all-link">
+                  View All →
+                </Link>
               </div>
               <div className="feed-list">
                 {recentIncidents.map((item) => (
-                  <Link key={item.id} to={`/incidents/${item.id}`} className={`feed-item sev-border-${item.severity}`}>
+                  <Link
+                    key={item.id}
+                    to={`/incidents/${item.id}`}
+                    className={`feed-item sev-border-${item.severity}`}
+                  >
                     <div className="feed-top">
                       <span className="feed-title">{item.title}</span>
                       <span className={`feed-badge sev-${item.severity}`}>{item.severity}</span>
                     </div>
                     <div className="feed-meta">
                       <span>{item.location_name}</span>
-                      <span>{item.status} • {item.responders_count || 0} responders</span>
+                      <span>
+                        {item.status} • {item.responders_count || 0} responders
+                      </span>
                     </div>
                   </Link>
                 ))}

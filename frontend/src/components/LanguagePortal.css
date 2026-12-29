@@ -2,7 +2,11 @@
   position: fixed;
   inset: 0;
   z-index: 2000;
-  background: radial-gradient(circle at top, rgba(28, 40, 51, 0.94) 0%, rgba(14, 19, 26, 0.97) 100%);
+  background: radial-gradient(
+    circle at top,
+    rgba(28, 40, 51, 0.94) 0%,
+    rgba(14, 19, 26, 0.97) 100%
+  );
   backdrop-filter: blur(6px);
   display: flex;
   align-items: center;
@@ -146,7 +150,9 @@
   font-weight: 700;
   cursor: pointer;
   box-shadow: 0 6px 18px rgba(192, 57, 43, 0.28);
-  transition: transform 0.15s, box-shadow 0.2s;
+  transition:
+    transform 0.15s,
+    box-shadow 0.2s;
 }
 
 .btn-enter-app:hover {
@@ -274,10 +280,18 @@
   text-transform: uppercase;
 }
 
-.draft-sev.sev-critical { background: #c0392b; }
-.draft-sev.sev-high { background: #e67e22; }
-.draft-sev.sev-medium { background: #d4ac0d; }
-.draft-sev.sev-low { background: #27ae60; }
+.draft-sev.sev-critical {
+  background: #c0392b;
+}
+.draft-sev.sev-high {
+  background: #e67e22;
+}
+.draft-sev.sev-medium {
+  background: #d4ac0d;
+}
+.draft-sev.sev-low {
+  background: #27ae60;
+}
 
 .portal-draft-summary {
   margin: 0;

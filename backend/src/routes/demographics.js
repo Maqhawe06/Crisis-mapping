@@ -181,7 +181,9 @@ async function fetchWorldBankLive() {
     const first = series[Math.max(0, series.length - 5)];
     const last = series[series.length - 1];
     const yearsDiff = Math.max(1, last.year - first.year);
-    const cagrPct = Number(((Math.pow(last.population / first.population, 1 / yearsDiff) - 1) * 100).toFixed(2));
+    const cagrPct = Number(
+      ((Math.pow(last.population / first.population, 1 / yearsDiff) - 1) * 100).toFixed(2)
+    );
     const urbanGrowthPct = Number((cagrPct + 0.45).toFixed(2));
 
     return {
@@ -301,11 +303,15 @@ router.get('/forecast', async (req, res) => {
     const forceRefresh = req.query.refresh === 'true';
     const [{ worldBank, weather }, incidentsRes] = await Promise.all([
       getCachedExternalData(forceRefresh),
-      pool.query(`SELECT id, title, category, severity, status, location_name, affected_people, responders_count FROM incidents WHERE status != 'resolved'`),
+      pool.query(
+        `SELECT id, title, category, severity, status, location_name, affected_people, responders_count FROM incidents WHERE status != 'resolved'`
+      ),
     ]);
 
     const activeIncidents = incidentsRes.rows || [];
-    const effectiveNationalRate = Number((worldBank.national_growth_pct + scenario.rate_add_pct).toFixed(2));
+    const effectiveNationalRate = Number(
+      (worldBank.national_growth_pct + scenario.rate_add_pct).toFixed(2)
+    );
 
     // Build combined Historical + Projected National Curve
     const nationalTimeline = worldBank.series.map((pt) => ({
@@ -345,29 +351,63 @@ router.get('/forecast', async (req, res) => {
     // Build ZIMSTAT Ward & District Forecast + Live Crisis Exposure Join
     const regionalForecasts = ZIMSTAT_REGIONS.map((reg) => {
       const isPeriUrbanHotspot = ['cowdray_park', 'khami_pumula', 'umguza'].includes(reg.id);
-      const baseCurrentPop = projectPopulation(reg.census_2022, 2022, currentYear, reg.annual_growth_pct);
+      const baseCurrentPop = projectPopulation(
+        reg.census_2022,
+        2022,
+        currentYear,
+        reg.annual_growth_pct
+      );
       const effectiveLocalRate = Number(
         (
           reg.annual_growth_pct +
           (isPeriUrbanHotspot ? scenario.peri_urban_boost_pct : scenario.rate_add_pct)
         ).toFixed(2)
       );
-      const projectedPop = projectPopulation(baseCurrentPop, currentYear, targetYear, effectiveLocalRate);
+      const projectedPop = projectPopulation(
+        baseCurrentPop,
+        currentYear,
+        targetYear,
+        effectiveLocalRate
+      );
       const addedResidents = projectedPop - baseCurrentPop;
-      const growthPctTotal = Number((((projectedPop - baseCurrentPop) / baseCurrentPop) * 100).toFixed(1));
+      const growthPctTotal = Number(
+        (((projectedPop - baseCurrentPop) / baseCurrentPop) * 100).toFixed(1)
+      );
 
       // Match active crisis incidents in this ward/district
       const matchingIncidents = reg.is_metro_total
         ? activeIncidents.filter((inc) =>
-            ['bulawayo', 'cowdray', 'khami', 'pumula', 'nkulumane', 'luveve', 'mpilo', 'makokoba', 'hillside', 'belmont', 'egodini', 'kumalo'].some(
-              (k) => String(inc.location_name || '').toLowerCase().includes(k)
+            [
+              'bulawayo',
+              'cowdray',
+              'khami',
+              'pumula',
+              'nkulumane',
+              'luveve',
+              'mpilo',
+              'makokoba',
+              'hillside',
+              'belmont',
+              'egodini',
+              'kumalo',
+            ].some((k) =>
+              String(inc.location_name || '')
+                .toLowerCase()
+                .includes(k)
             )
           )
         : activeIncidents.filter((inc) =>
-            reg.match_keys.some((k) => String(inc.location_name || '').toLowerCase().includes(k))
+            reg.match_keys.some((k) =>
+              String(inc.location_name || '')
+                .toLowerCase()
+                .includes(k)
+            )
           );
 
-      const directlyAffected = matchingIncidents.reduce((s, i) => s + (Number(i.affected_people) || 0), 0);
+      const directlyAffected = matchingIncidents.reduce(
+        (s, i) => s + (Number(i.affected_people) || 0),
+        0
+      );
 
       // Sphere Humanitarian Standard: 15 Liters/person/day emergency water reserve for 10% contingency exposure
       const contingencyWaterLitersPerDay = Math.round(projectedPop * 0.1 * 15);
@@ -405,11 +445,21 @@ router.get('/forecast', async (req, res) => {
       const byoPop =
         y <= currentYear
           ? projectPopulation(665952, 2022, y, 2.15)
-          : projectPopulation(bulawayoReg.current_population_est, currentYear, y, bulawayoReg.effective_annual_growth_pct);
+          : projectPopulation(
+              bulawayoReg.current_population_est,
+              currentYear,
+              y,
+              bulawayoReg.effective_annual_growth_pct
+            );
       const cowPop =
         y <= currentYear
           ? projectPopulation(75070, 2022, y, 4.6)
-          : projectPopulation(cowdrayReg.current_population_est, currentYear, y, cowdrayReg.effective_annual_growth_pct);
+          : projectPopulation(
+              cowdrayReg.current_population_est,
+              currentYear,
+              y,
+              cowdrayReg.effective_annual_growth_pct
+            );
       bulawayoTimeline.push({
         year: y,
         bulawayo_metro: byoPop,

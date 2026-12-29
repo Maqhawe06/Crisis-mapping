@@ -1,6 +1,14 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { MapContainer, TileLayer, Marker, Popup, Circle, useMapEvents, useMap } from 'react-leaflet';
+import {
+  MapContainer,
+  TileLayer,
+  Marker,
+  Popup,
+  Circle,
+  useMapEvents,
+  useMap,
+} from 'react-leaflet';
 import L from 'leaflet';
 import './Map.css';
 
@@ -63,8 +71,10 @@ function LocationMarker({ onLocationSelect }) {
     <Marker position={position}>
       <Popup>
         <div className="coordinate-popup">
-          <strong>Selected Location:</strong><br />
-          Latitude: {position.lat.toFixed(6)}<br />
+          <strong>Selected Location:</strong>
+          <br />
+          Latitude: {position.lat.toFixed(6)}
+          <br />
           Longitude: {position.lng.toFixed(6)}
         </div>
       </Popup>
@@ -191,8 +201,12 @@ function Map({ incidents: initialIncidents, onLocationSelect, showLocationSelect
 
   const getCenter = () => {
     if (filteredIncidents.length > 0) {
-      const centerLat = filteredIncidents.reduce((sum, i) => sum + Number(i.latitude), 0) / filteredIncidents.length;
-      const centerLng = filteredIncidents.reduce((sum, i) => sum + Number(i.longitude), 0) / filteredIncidents.length;
+      const centerLat =
+        filteredIncidents.reduce((sum, i) => sum + Number(i.latitude), 0) /
+        filteredIncidents.length;
+      const centerLng =
+        filteredIncidents.reduce((sum, i) => sum + Number(i.longitude), 0) /
+        filteredIncidents.length;
       return [centerLat, centerLng];
     }
     return [-20.1434, 28.5873];
@@ -265,7 +279,8 @@ function Map({ incidents: initialIncidents, onLocationSelect, showLocationSelect
                 className={`sev-pill sev-${sev} ${severityFilter === sev ? 'selected' : ''}`}
               >
                 <span className="sev-dot" />
-                {sev === 'all' ? 'All' : sev.charAt(0).toUpperCase() + sev.slice(1)} ({severityCounts[sev]})
+                {sev === 'all' ? 'All' : sev.charAt(0).toUpperCase() + sev.slice(1)} (
+                {severityCounts[sev]})
               </button>
             ))}
           </div>
@@ -316,7 +331,8 @@ function Map({ incidents: initialIncidents, onLocationSelect, showLocationSelect
         <div className="coordinate-display">
           {currentCoords ? (
             <div className="current-coords">
-              <strong>Selected Coordinates:</strong> Lat: {currentCoords.lat.toFixed(6)}, Lng: {currentCoords.lng.toFixed(6)}
+              <strong>Selected Coordinates:</strong> Lat: {currentCoords.lat.toFixed(6)}, Lng:{' '}
+              {currentCoords.lng.toFixed(6)}
             </div>
           ) : (
             <div className="coord-instruction">
@@ -327,11 +343,7 @@ function Map({ incidents: initialIncidents, onLocationSelect, showLocationSelect
       )}
 
       <div className={`map-stage basemap-${basemap}`}>
-        <MapContainer
-          center={getCenter()}
-          zoom={11}
-          className="map-container"
-        >
+        <MapContainer center={getCenter()} zoom={11} className="map-container">
           <TileLayer
             key={basemap}
             url={activeBasemap.url}
@@ -341,33 +353,34 @@ function Map({ incidents: initialIncidents, onLocationSelect, showLocationSelect
           <HeatmapController showHeatmap={showHeatmap} incidents={filteredIncidents} />
           <FitBoundsHelper trigger={fitTrigger} incidents={filteredIncidents} />
 
-          {showLocationSelector && (
-            <LocationMarker onLocationSelect={handleLocationSelect} />
-          )}
+          {showLocationSelector && <LocationMarker onLocationSelect={handleLocationSelect} />}
 
-          {showImpactZones && filteredIncidents.map((incident) => {
-            const color = getMarkerColor(incident.severity);
-            const isCriticalActive = incident.severity === 'critical' && incident.status !== 'resolved';
-            return (
-              <Circle
-                key={`zone-${incident.id}`}
-                center={[incident.latitude, incident.longitude]}
-                radius={SEVERITY_RADIUS_M[incident.severity] || 600}
-                pathOptions={{
-                  color,
-                  fillColor: color,
-                  fillOpacity: isCriticalActive ? 0.22 : 0.12,
-                  weight: isCriticalActive ? 2 : 1,
-                  dashArray: incident.status === 'resolved' ? '4 6' : undefined,
-                  className: isCriticalActive ? 'pulse-zone' : '',
-                }}
-              />
-            );
-          })}
+          {showImpactZones &&
+            filteredIncidents.map((incident) => {
+              const color = getMarkerColor(incident.severity);
+              const isCriticalActive =
+                incident.severity === 'critical' && incident.status !== 'resolved';
+              return (
+                <Circle
+                  key={`zone-${incident.id}`}
+                  center={[incident.latitude, incident.longitude]}
+                  radius={SEVERITY_RADIUS_M[incident.severity] || 600}
+                  pathOptions={{
+                    color,
+                    fillColor: color,
+                    fillOpacity: isCriticalActive ? 0.22 : 0.12,
+                    weight: isCriticalActive ? 2 : 1,
+                    dashArray: incident.status === 'resolved' ? '4 6' : undefined,
+                    className: isCriticalActive ? 'pulse-zone' : '',
+                  }}
+                />
+              );
+            })}
 
           {filteredIncidents.map((incident) => {
             const color = getMarkerColor(incident.severity);
-            const isCriticalActive = incident.severity === 'critical' && incident.status !== 'resolved';
+            const isCriticalActive =
+              incident.severity === 'critical' && incident.status !== 'resolved';
             const customIcon = new L.DivIcon({
               className: 'custom-crisis-pin',
               html: `
@@ -389,20 +402,37 @@ function Map({ incidents: initialIncidents, onLocationSelect, showLocationSelect
                 <Popup>
                   <div className="popup-content">
                     <div className="popup-badges">
-                      <span className="popup-badge" style={{ background: color }}>{incident.severity}</span>
-                      <span className={`popup-badge status-${incident.status}`}>{incident.status}</span>
+                      <span className="popup-badge" style={{ background: color }}>
+                        {incident.severity}
+                      </span>
+                      <span className={`popup-badge status-${incident.status}`}>
+                        {incident.status}
+                      </span>
                       <span className="popup-badge cat">{incident.category}</span>
                     </div>
                     <h3>{incident.title}</h3>
-                    <p><strong>Location:</strong> {incident.location_name}</p>
-                    <p><strong>Reported By:</strong> {incident.reported_by}{incident.reporter_organization ? ` (${incident.reporter_organization})` : ''}</p>
+                    <p>
+                      <strong>Location:</strong> {incident.location_name}
+                    </p>
+                    <p>
+                      <strong>Reported By:</strong> {incident.reported_by}
+                      {incident.reporter_organization ? ` (${incident.reporter_organization})` : ''}
+                    </p>
                     <div className="popup-metrics">
-                      <span><strong>Affected:</strong> {incident.affected_people || 0}</span>
-                      <span><strong>Responders:</strong> {incident.responders_count || 0}</span>
+                      <span>
+                        <strong>Affected:</strong> {incident.affected_people || 0}
+                      </span>
+                      <span>
+                        <strong>Responders:</strong> {incident.responders_count || 0}
+                      </span>
                     </div>
                     {incident.photo_url && (
                       <div className="incident-photo">
-                        <img src={incident.photo_url} alt="Incident" style={{ maxWidth: '220px', maxHeight: '140px', borderRadius: '4px' }} />
+                        <img
+                          src={incident.photo_url}
+                          alt="Incident"
+                          style={{ maxWidth: '220px', maxHeight: '140px', borderRadius: '4px' }}
+                        />
                       </div>
                     )}
                     <Link to={`/incidents/${incident.id}`} className="popup-dossier-link">
@@ -418,10 +448,18 @@ function Map({ incidents: initialIncidents, onLocationSelect, showLocationSelect
         {!showLocationSelector && (
           <div className="map-legend">
             <div className="legend-title">Severity</div>
-            <div className="legend-row"><span className="legend-dot" style={{ background: '#e74c3c' }} /> Critical (Pulsing)</div>
-            <div className="legend-row"><span className="legend-dot" style={{ background: '#f39c12' }} /> High</div>
-            <div className="legend-row"><span className="legend-dot" style={{ background: '#f1c40f' }} /> Medium</div>
-            <div className="legend-row"><span className="legend-dot" style={{ background: '#27ae60' }} /> Low</div>
+            <div className="legend-row">
+              <span className="legend-dot" style={{ background: '#e74c3c' }} /> Critical (Pulsing)
+            </div>
+            <div className="legend-row">
+              <span className="legend-dot" style={{ background: '#f39c12' }} /> High
+            </div>
+            <div className="legend-row">
+              <span className="legend-dot" style={{ background: '#f1c40f' }} /> Medium
+            </div>
+            <div className="legend-row">
+              <span className="legend-dot" style={{ background: '#27ae60' }} /> Low
+            </div>
           </div>
         )}
       </div>

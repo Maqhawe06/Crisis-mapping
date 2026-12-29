@@ -1,6 +1,13 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FiGlobe, FiMessageCircle, FiSend, FiCheckCircle, FiArrowRight, FiAlertTriangle } from 'react-icons/fi';
+import {
+  FiGlobe,
+  FiMessageCircle,
+  FiSend,
+  FiCheckCircle,
+  FiArrowRight,
+  FiAlertTriangle,
+} from 'react-icons/fi';
 import { useLanguage, TRANSLATIONS } from '../context/LanguageContext';
 import { trackOutcome } from '../utils/analytics';
 import './LanguagePortal.css';
@@ -116,7 +123,12 @@ function LanguagePortal({ onIncidentCreated }) {
   };
 
   return (
-    <div className="ai-portal-backdrop" role="dialog" aria-modal="true" aria-labelledby="ai-portal-title">
+    <div
+      className="ai-portal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="ai-portal-title"
+    >
       <div className="ai-portal-card">
         {/* Header */}
         <div className="ai-portal-header">
@@ -165,7 +177,9 @@ function LanguagePortal({ onIncidentCreated }) {
         {/* Embedded AI Crisis Assistant inside the Portal */}
         <div className="portal-ai-box">
           <div className="portal-ai-header">
-            <h3><FiMessageCircle /> {t.askAiHeading}</h3>
+            <h3>
+              <FiMessageCircle /> {t.askAiHeading}
+            </h3>
             <div className="portal-quick-chips">
               <button
                 type="button"
@@ -205,11 +219,16 @@ function LanguagePortal({ onIncidentCreated }) {
             <div className="portal-draft-card">
               <div className="portal-draft-top">
                 <strong>{t.draftDetectedTitle}</strong>
-                <span className={`draft-sev sev-${activeDraft.severity}`}>{activeDraft.severity}</span>
+                <span className={`draft-sev sev-${activeDraft.severity}`}>
+                  {activeDraft.severity}
+                </span>
               </div>
               <p className="portal-draft-summary">
-                <strong>{activeDraft.category.toUpperCase()}</strong> • {activeDraft.location_name} • Affected: {activeDraft.affected_people}
-                {activeDraft.affected_children > 0 ? ` (Children: ${activeDraft.affected_children})` : ''}
+                <strong>{activeDraft.category.toUpperCase()}</strong> • {activeDraft.location_name}{' '}
+                • Affected: {activeDraft.affected_people}
+                {activeDraft.affected_children > 0
+                  ? ` (Children: ${activeDraft.affected_children})`
+                  : ''}
               </p>
               <div className="portal-draft-actions">
                 <input

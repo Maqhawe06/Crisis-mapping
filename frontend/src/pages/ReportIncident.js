@@ -1,7 +1,17 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import './ReportIncident.css';
-import { FiMapPin, FiUser, FiPhone, FiMail, FiMessageSquare, FiWifiOff, FiWifi, FiRefreshCw, FiUsers } from 'react-icons/fi';
+import {
+  FiMapPin,
+  FiUser,
+  FiPhone,
+  FiMail,
+  FiMessageSquare,
+  FiWifiOff,
+  FiWifi,
+  FiRefreshCw,
+  FiUsers,
+} from 'react-icons/fi';
 import Map from './Map';
 import { reverseGeocode, formatAddress } from '../utils/geocoding';
 import {
@@ -71,7 +81,9 @@ function ReportIncident({ onIncidentCreated }) {
   useEffect(() => {
     const handleOnline = async () => {
       setIsOnline(true);
-      const hasRetryableItems = getOfflineQueue().some((item) => !isClientErrorStatus(item._last_status));
+      const hasRetryableItems = getOfflineQueue().some(
+        (item) => !isClientErrorStatus(item._last_status)
+      );
       if (hasRetryableItems) {
         setSyncing(true);
         const res = await syncOfflineQueue({ skipClientErrors: true });
@@ -210,7 +222,8 @@ function ReportIncident({ onIncidentCreated }) {
         const locationName = formatAddress(geocodeResult);
         setFormData((prev) => ({
           ...prev,
-          location_name: locationName || `Lat: ${latlng.lat.toFixed(4)}, Lng: ${latlng.lng.toFixed(4)}`,
+          location_name:
+            locationName || `Lat: ${latlng.lat.toFixed(4)}, Lng: ${latlng.lng.toFixed(4)}`,
         }));
       }
     } catch (error) {
@@ -234,7 +247,10 @@ function ReportIncident({ onIncidentCreated }) {
     const hadPhoto = Boolean(photoFile);
     enqueueOfflineReport(formData, { hadPhoto });
     setQueuedReports(getOfflineQueue());
-    trackOutcome('offline_queued', { durationMs: Date.now() - startedAt, metadata: { category: formData.category } });
+    trackOutcome('offline_queued', {
+      durationMs: Date.now() - startedAt,
+      metadata: { category: formData.category },
+    });
     setSubmitAlert({
       type: 'queued',
       title: headline,
@@ -247,7 +263,9 @@ function ReportIncident({ onIncidentCreated }) {
     setSubmitAlert(null);
 
     if (effectivelyOffline) {
-      saveCurrentReportOffline('Saved to Offline Queue! It will auto-sync as soon as connectivity is restored.');
+      saveCurrentReportOffline(
+        'Saved to Offline Queue! It will auto-sync as soon as connectivity is restored.'
+      );
       setLoading(false);
       return;
     }
@@ -300,7 +318,9 @@ function ReportIncident({ onIncidentCreated }) {
       }
     } catch (error) {
       console.error('Network error — queuing offline:', error);
-      saveCurrentReportOffline('Network unreachable — report safely queued offline and will sync automatically.');
+      saveCurrentReportOffline(
+        'Network unreachable — report safely queued offline and will sync automatically.'
+      );
     } finally {
       setLoading(false);
     }
@@ -404,17 +424,34 @@ function ReportIncident({ onIncidentCreated }) {
       <div className="whatsapp-ingest-card">
         <div className="ingest-header">
           <div>
-            <h3><FiMessageSquare /> AI Multilingual WhatsApp / SMS Quick-Ingest ("Paste-to-Pin")</h3>
-            <p>Paste a field alert in <strong>English, IsiNdebele, or ChiShona</strong> — powered by OpenRouter AI with automatic offline fallback.</p>
+            <h3>
+              <FiMessageSquare /> AI Multilingual WhatsApp / SMS Quick-Ingest ("Paste-to-Pin")
+            </h3>
+            <p>
+              Paste a field alert in <strong>English, IsiNdebele, or ChiShona</strong> — powered by
+              OpenRouter AI with automatic offline fallback.
+            </p>
           </div>
           <div className="sample-wa-group">
-            <button type="button" className="btn-sample-wa" onClick={() => setRawMessage(SAMPLE_MESSAGES.en)}>
+            <button
+              type="button"
+              className="btn-sample-wa"
+              onClick={() => setRawMessage(SAMPLE_MESSAGES.en)}
+            >
               Sample (English)
             </button>
-            <button type="button" className="btn-sample-wa" onClick={() => setRawMessage(SAMPLE_MESSAGES.nd)}>
+            <button
+              type="button"
+              className="btn-sample-wa"
+              onClick={() => setRawMessage(SAMPLE_MESSAGES.nd)}
+            >
               Sample (IsiNdebele)
             </button>
-            <button type="button" className="btn-sample-wa" onClick={() => setRawMessage(SAMPLE_MESSAGES.sn)}>
+            <button
+              type="button"
+              className="btn-sample-wa"
+              onClick={() => setRawMessage(SAMPLE_MESSAGES.sn)}
+            >
               Sample (ChiShona)
             </button>
           </div>
@@ -442,7 +479,9 @@ function ReportIncident({ onIncidentCreated }) {
               {parseMeta && (
                 <div className="parse-badges">
                   <span className="parse-pill lang">{parseMeta.language}</span>
-                  <span className={`parse-pill ${parseMeta.engine === 'openrouter_ai' ? 'ai' : 'fallback'}`}>
+                  <span
+                    className={`parse-pill ${parseMeta.engine === 'openrouter_ai' ? 'ai' : 'fallback'}`}
+                  >
                     {parseMeta.engine === 'openrouter_ai'
                       ? `OpenRouter AI (${parseMeta.model || 'free'})`
                       : 'Offline Multilingual Engine'}
@@ -517,7 +556,9 @@ function ReportIncident({ onIncidentCreated }) {
         </div>
 
         <div className="location-section">
-          <h3><FiMapPin /> Location Coordinates</h3>
+          <h3>
+            <FiMapPin /> Location Coordinates
+          </h3>
           <div className="form-row">
             <div className="form-group">
               <label>Latitude *</label>
@@ -567,7 +608,9 @@ function ReportIncident({ onIncidentCreated }) {
 
         {/* SADD Humanitarian Impact Section */}
         <div className="sadd-section">
-          <h3><FiUsers /> Affected Population & SADD Breakdown (UN / Donor Standard)</h3>
+          <h3>
+            <FiUsers /> Affected Population & SADD Breakdown (UN / Donor Standard)
+          </h3>
           <div className="form-row">
             <div className="form-group">
               <label>Total Affected</label>
@@ -633,11 +676,18 @@ function ReportIncident({ onIncidentCreated }) {
         </div>
 
         <div className="reporter-section">
-          <h3><FiUser /> Reporter Information</h3>
+          <h3>
+            <FiUser /> Reporter Information
+          </h3>
 
           <div className="form-group">
             <label>Reporter Type *</label>
-            <select name="reporter_type" value={formData.reporter_type} onChange={handleChange} required>
+            <select
+              name="reporter_type"
+              value={formData.reporter_type}
+              onChange={handleChange}
+              required
+            >
               <option value="individual">Individual Citizen</option>
               <option value="organization">Organization/NGO</option>
               <option value="emergency">Emergency Services</option>
@@ -659,7 +709,9 @@ function ReportIncident({ onIncidentCreated }) {
                 required
               />
             </div>
-            {(formData.reporter_type === 'organization' || formData.reporter_type === 'emergency' || formData.reporter_type === 'government') && (
+            {(formData.reporter_type === 'organization' ||
+              formData.reporter_type === 'emergency' ||
+              formData.reporter_type === 'government') && (
               <div className="form-group">
                 <label>Organization</label>
                 <input
@@ -675,7 +727,9 @@ function ReportIncident({ onIncidentCreated }) {
 
           <div className="form-row">
             <div className="form-group">
-              <label><FiPhone /> Contact Number</label>
+              <label>
+                <FiPhone /> Contact Number
+              </label>
               <input
                 type="tel"
                 name="reporter_contact"
@@ -685,7 +739,9 @@ function ReportIncident({ onIncidentCreated }) {
               />
             </div>
             <div className="form-group">
-              <label><FiMail /> Email</label>
+              <label>
+                <FiMail /> Email
+              </label>
               <input
                 type="email"
                 name="reporter_email"
@@ -703,10 +759,7 @@ function ReportIncident({ onIncidentCreated }) {
         </div>
 
         {submitAlert && (
-          <div
-            role="alert"
-            className={`submit-alert submit-alert-${submitAlert.type}`}
-          >
+          <div role="alert" className={`submit-alert submit-alert-${submitAlert.type}`}>
             <p className="submit-alert-title">{submitAlert.title}</p>
             {submitAlert.messages && submitAlert.messages.length > 1 && (
               <ul className="submit-alert-list">
@@ -715,12 +768,11 @@ function ReportIncident({ onIncidentCreated }) {
                 ))}
               </ul>
             )}
-            {submitAlert.note && (
-              <p className="submit-alert-note">{submitAlert.note}</p>
-            )}
+            {submitAlert.note && <p className="submit-alert-note">{submitAlert.note}</p>}
             {submitAlert.photoWarning && (
               <p className="submit-alert-note submit-alert-photo-warning">
-                Photo not saved offline: Offline storage saves text fields only. Please re-attach your photo when you are back online.
+                Photo not saved offline: Offline storage saves text fields only. Please re-attach
+                your photo when you are back online.
               </p>
             )}
             {submitAlert.type === 'server' && (

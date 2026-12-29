@@ -1,7 +1,19 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import './Navbar.css';
-import { FiMapPin, FiPlus, FiList, FiActivity, FiMail, FiSettings, FiAlertTriangle, FiLayers, FiShield, FiGlobe, FiTrendingUp } from 'react-icons/fi';
+import {
+  FiMapPin,
+  FiPlus,
+  FiList,
+  FiActivity,
+  FiMail,
+  FiSettings,
+  FiAlertTriangle,
+  FiLayers,
+  FiShield,
+  FiGlobe,
+  FiTrendingUp,
+} from 'react-icons/fi';
 import { useLanguage } from '../context/LanguageContext';
 
 function Navbar({ onContactClick, role = 'eoc', onRoleChange }) {

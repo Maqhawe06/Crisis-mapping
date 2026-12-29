@@ -5,9 +5,13 @@ import ReportIncident from './ReportIncident';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
-jest.mock('./Map', () => function MockMap() {
-  return <div data-testid="mock-map" />;
-});
+jest.mock(
+  './Map',
+  () =>
+    function MockMap() {
+      return <div data-testid="mock-map" />;
+    }
+);
 
 jest.mock('../utils/analytics', () => ({
   trackOutcome: jest.fn(),
@@ -58,7 +62,10 @@ describe('ReportIncident HTTP error handling and offline queue controls', () => 
         <MemoryRouter initialEntries={['/report']}>
           <Routes>
             <Route path="/report" element={<ReportIncident {...props} />} />
-            <Route path="/incidents" element={<div data-testid="incidents-page">Incidents Page</div>} />
+            <Route
+              path="/incidents"
+              element={<div data-testid="incidents-page">Incidents Page</div>}
+            />
           </Routes>
         </MemoryRouter>
       );
@@ -110,7 +117,9 @@ describe('ReportIncident HTTP error handling and offline queue controls', () => 
     expect(alert.nextElementSibling).toBe(formActions);
 
     // Form inputs are preserved
-    expect(container.querySelector('input[name="title"]').value).toBe('Flash flood near Tsholotsho bridge');
+    expect(container.querySelector('input[name="title"]').value).toBe(
+      'Flash flood near Tsholotsho bridge'
+    );
     expect(container.querySelector('input[name="reported_by"]').value).toBe('Sipho Ndlovu');
 
     // Never queued in localStorage
@@ -193,7 +202,9 @@ describe('ReportIncident HTTP error handling and offline queue controls', () => 
 
     const alert = container.querySelector('[role="alert"]');
     expect(alert.textContent).toContain('Photo not saved offline');
-    expect(container.querySelector('.offline-queue-banner').textContent).toContain('Saved offline without photo');
+    expect(container.querySelector('.offline-queue-banner').textContent).toContain(
+      'Saved offline without photo'
+    );
   });
 
   test('Offline submission with a photo warns inline above Submit Report instead of parseNotice', async () => {
@@ -275,7 +286,9 @@ describe('ReportIncident HTTP error handling and offline queue controls', () => 
     await act(async () => {
       editBtn.click();
     });
-    expect(container.querySelector('input[name="title"]').value).toBe('Flash flood near Tsholotsho bridge');
+    expect(container.querySelector('input[name="title"]').value).toBe(
+      'Flash flood near Tsholotsho bridge'
+    );
     expect(container.querySelector('input[name="reporter_email"]').value).toBe('invalid-email');
     expect(container.querySelector('select[name="category"]').value).toBe('flood');
 

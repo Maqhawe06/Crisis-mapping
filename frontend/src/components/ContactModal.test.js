@@ -27,11 +27,7 @@ function TestHarness({ initialOpen = false, onSuccess, unmountTriggerOnOpen = fa
           Contact
         </button>
       )}
-      <ContactModal
-        isOpen={isOpen}
-        onClose={() => setIsOpen(false)}
-        onSuccess={onSuccess}
-      />
+      <ContactModal isOpen={isOpen} onClose={() => setIsOpen(false)} onSuccess={onSuccess} />
     </div>
   );
 }

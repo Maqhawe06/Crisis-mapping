@@ -14,3 +14,7 @@ yarn-error.log*
 .vs
 .vscode
 uploads/
+*.db
+*.sqlite
+*.sqlite3
+*.sqlite*

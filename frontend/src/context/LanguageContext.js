@@ -12,14 +12,16 @@ export const TRANSLATIONS = {
     tagline: 'Emergency Reporting & Coordination',
     portalBadge: 'AI Multilingual Emergency Portal',
     portalWelcomeTitle: 'Choose Your Preferred Language',
-    portalWelcomeSub: 'Select your language to access the Crisis Mapping platform or report an emergency directly through our AI Assistant.',
+    portalWelcomeSub:
+      'Select your language to access the Crisis Mapping platform or report an emergency directly through our AI Assistant.',
     enterAppBtn: 'Enter Crisis Mapping App →',
     askAiHeading: 'Or Chat / Report Directly via AI Assistant',
     aiPlaceholder: 'Describe an emergency or ask about active alerts in English...',
     sendBtn: 'Send',
     sendingBtn: 'Thinking...',
     quickAskStatus: 'What active emergencies are happening right now?',
-    quickSampleReport: 'URGENT: Flash flood at Khami bridge, 35 families stranded with 18 children!',
+    quickSampleReport:
+      'URGENT: Flash flood at Khami bridge, 35 families stranded with 18 children!',
     draftDetectedTitle: 'Structured Emergency Draft Ready',
     submitDraftBtn: 'Submit Emergency Report to EOC',
     submittingDraftBtn: 'Submitting...',
@@ -44,14 +46,16 @@ export const TRANSLATIONS = {
     tagline: 'Ukubika Izehlakalo Zesimo Esiphuthumayo',
     portalBadge: 'Isango le-AI lezimo Eziphuthumayo',
     portalWelcomeTitle: 'Khetha Ulimi Oluncamelayo',
-    portalWelcomeSub: 'Khetha ulimi lwakho ukuze ungene kuhlelo lwe-Crisis Mapping kumbe ubike ingozi masinyane ngomsizi wethu we-AI.',
+    portalWelcomeSub:
+      'Khetha ulimi lwakho ukuze ungene kuhlelo lwe-Crisis Mapping kumbe ubike ingozi masinyane ngomsizi wethu we-AI.',
     enterAppBtn: 'Ngena Kuhlelo Lwe-Crisis Mapping →',
     askAiHeading: 'Kumbe Khuluma / Bika NgoMsizi we-AI Khathesi',
     aiPlaceholder: 'Chaza ingozi eyenzakalayo kumbe ubuze ngezigameko ngesiNdebele...',
     sendBtn: 'Thumela',
     sendingBtn: 'Iacabanga...',
     quickAskStatus: 'Yiziphi izehlakalo eziphuthumayo ezikhona khathesi?',
-    quickSampleReport: 'PHUTHUMA: Impophoma zamanzi eKhami River zivale ibholoho, imuli ezingu-40 labantwana abangu-22 bavalelwe!',
+    quickSampleReport:
+      'PHUTHUMA: Impophoma zamanzi eKhami River zivale ibholoho, imuli ezingu-40 labantwana abangu-22 bavalelwe!',
     draftDetectedTitle: 'Umbiko Wesimo Esiphuthumayo Usulungile',
     submitDraftBtn: 'Thumela Umbiko Ku-EOC Manje',
     submittingDraftBtn: 'Iyathumela...',
@@ -76,14 +80,16 @@ export const TRANSLATIONS = {
     tagline: "Kumhan'ara Njodzi Nekubatsirana",
     portalBadge: ' Gedhi re-AI reNjodzi Nekukurumidza',
     portalWelcomeTitle: 'Sarudza Mutauro Waunoda Kushandisa',
-    portalWelcomeSub: 'Sarudza mutauro wako kuti upinde muCrisis Mapping kana kumhan’ara njodzi ipapo ipapo kuburikidza neMubatsiri we-AI.',
+    portalWelcomeSub:
+      'Sarudza mutauro wako kuti upinde muCrisis Mapping kana kumhan’ara njodzi ipapo ipapo kuburikidza neMubatsiri we-AI.',
     enterAppBtn: 'Pinda MuCrisis Mapping →',
     askAiHeading: 'Kana Taura / Mhan’ara Njodzi neMubatsiri we-AI',
     aiPlaceholder: 'Tsanangura njodzi iri kuitika kana kubvunza mamiriro ezvinhu neChiShona...',
     sendBtn: 'Tumira',
     sendingBtn: 'Kufunga...',
     quickAskStatus: 'Ndedzipi njodzi dziri kuitika parizvino?',
-    quickSampleReport: 'CHIMBI CHIMBI: Mvura yakawanda yaputsa pombi kuCowdray Park, vanhu 300 nevana 70 havana mvura yakachena!',
+    quickSampleReport:
+      'CHIMBI CHIMBI: Mvura yakawanda yaputsa pombi kuCowdray Park, vanhu 300 nevana 70 havana mvura yakachena!',
     draftDetectedTitle: 'Chiziviso Chekukurumidza Chagadzirirwa',
     submitDraftBtn: 'Tumira Chiziviso Ku-EOC Ikozvino',
     submittingDraftBtn: 'Kutumira...',
@@ -126,7 +132,9 @@ export function LanguageProvider({ children }) {
     if (langCode && TRANSLATIONS[langCode]) {
       setLanguageState(langCode);
       localStorage.setItem(LANG_STORAGE_KEY, langCode);
-      trackOutcome('portal_language_selected', { metadata: { language: langCode, entered_app: true } });
+      trackOutcome('portal_language_selected', {
+        metadata: { language: langCode, entered_app: true },
+      });
     }
     localStorage.setItem(GATE_COMPLETED_KEY, 'true');
     setIsPortalOpen(false);

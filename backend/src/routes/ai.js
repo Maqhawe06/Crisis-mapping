@@ -92,7 +92,10 @@ router.post('/assistant', async (req, res) => {
       });
     }
 
-    const baseUrl = (process.env.OPENROUTER_BASE_URL || 'https://openrouter.ai/api/v1').replace(/\/+$/, '');
+    const baseUrl = (process.env.OPENROUTER_BASE_URL || 'https://openrouter.ai/api/v1').replace(
+      /\/+$/,
+      ''
+    );
     const model = (process.env.OPENROUTER_MODEL || 'openrouter/free').trim();
     const visibility = (process.env.OPENROUTER_APP_VISIBILITY || 'hidden').trim();
 
@@ -107,7 +110,10 @@ router.post('/assistant', async (req, res) => {
     }
 
     const liveContext = activeIncidents
-      .map((i) => `- [${i.severity.toUpperCase()}] ${i.title} at ${i.location_name} (${i.category}, status: ${i.status}, affected: ${i.affected_people || 0}, responders: ${i.responders_count || 0})`)
+      .map(
+        (i) =>
+          `- [${i.severity.toUpperCase()}] ${i.title} at ${i.location_name} (${i.category}, status: ${i.status}, affected: ${i.affected_people || 0}, responders: ${i.responders_count || 0})`
+      )
       .join('\n');
 
     const prompt = `You are the Crisis Mapping Humanitarian AI Portal Assistant for Zimbabwe / Southern Africa.

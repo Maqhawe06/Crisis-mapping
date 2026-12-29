@@ -1,0 +1,12 @@
+staged_db_files=$(git diff --cached --name-only --diff-filter=ACMR | grep -iE '\.(db|sqlite[^/]*)$' || true)
+if [ -n "$staged_db_files" ]; then
+  echo "Error: Refusing to commit SQLite database binary files:" >&2
+  echo "$staged_db_files" >&2
+  echo "Unstage them with: git reset HEAD -- <file>" >&2
+  exit 1
+fi
+
+npx lint-staged || {
+  echo "Pre-commit checks failed. Fix lint errors or run 'npm run format' to auto-format files." >&2
+  exit 1
+}

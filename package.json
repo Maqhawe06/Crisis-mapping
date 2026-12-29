@@ -1,11 +1,33 @@
 {
   "name": "crisis-mapping-platform",
   "version": "2.0.0",
+  "private": true,
   "description": "Open-source Humanitarian & Municipal Crisis Mapping Emergency Operations Platform (3W, SADD, SitRep PDF, HXL, WhatsApp Ingest, Offline-First, Do No Harm Privacy)",
   "license": "MIT",
   "scripts": {
     "install:all": "cd backend && npm install && cd ../frontend && npm install",
     "build": "cd backend && npm install && node src/database/seed.js && cd ../frontend && npm install && npm run build",
-    "start": "cd backend && npm start"
+    "start": "cd backend && npm start",
+    "prepare": "husky",
+    "lint": "eslint --max-warnings=0 backend/src desktop/public frontend/src",
+    "format": "prettier --write \"backend/src/**/*.{js,json,css,md}\" \"desktop/public/**/*.{js,json,css,md}\" \"frontend/src/**/*.{js,jsx,json,css,md}\"",
+    "format:check": "prettier --check \"backend/src/**/*.{js,json,css,md}\" \"desktop/public/**/*.{js,json,css,md}\" \"frontend/src/**/*.{js,jsx,json,css,md}\""
+  },
+  "devDependencies": {
+    "eslint": "^8.57.0",
+    "eslint-config-prettier": "^9.1.0",
+    "eslint-config-react-app": "^7.0.1",
+    "husky": "^9.1.7",
+    "lint-staged": "^15.2.10",
+    "prettier": "^3.3.3"
+  },
+  "lint-staged": {
+    "*.{js,jsx}": [
+      "eslint --max-warnings=0",
+      "prettier --check"
+    ],
+    "*.{json,css,md}": [
+      "prettier --check"
+    ]
   }
 }

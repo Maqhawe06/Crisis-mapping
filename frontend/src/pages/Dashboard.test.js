@@ -45,10 +45,18 @@ const ZERO_SUMMARY = {
   responders_deployed: 0,
 };
 
-const POPULATED_CATEGORIES = [{ category: 'flood', count: 2 }, { category: 'fire', count: 1 }];
-const POPULATED_SEVERITIES = [{ severity: 'critical', count: 1 }, { severity: 'high', count: 2 }];
+const POPULATED_CATEGORIES = [
+  { category: 'flood', count: 2 },
+  { category: 'fire', count: 1 },
+];
+const POPULATED_SEVERITIES = [
+  { severity: 'critical', count: 1 },
+  { severity: 'high', count: 2 },
+];
 const POPULATED_TRENDS = [{ date: '2026-12-27', count: 3 }];
-const POPULATED_REGIONS = [{ location_name: 'Cape Town', incident_count: 2, critical_incidents: 1 }];
+const POPULATED_REGIONS = [
+  { location_name: 'Cape Town', incident_count: 2, critical_incidents: 1 },
+];
 
 const SAMPLE_INCIDENTS = [
   {

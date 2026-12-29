@@ -3,18 +3,21 @@
 ## PostgreSQL Installation
 
 ### Windows
+
 1. Download PostgreSQL installer from https://www.postgresql.org/download/windows/
 2. Run installer, follow wizard
 3. **IMPORTANT**: Remember the password you set for `postgres` user
 4. Keep port as 5432 (default)
 
 ### Mac
+
 ```bash
 brew install postgresql@15
 brew services start postgresql@15
 ```
 
 ### Linux (Ubuntu/Debian)
+
 ```bash
 sudo apt-get install postgresql postgresql-contrib
 sudo service postgresql start
@@ -33,12 +36,14 @@ sudo service postgresql start
 ## Creating the Database
 
 ### Method 1: Using PgAdmin (GUI)
+
 1. Right-click "Databases" in left panel
 2. Create → Database
 3. Name: `crisis_mapping`
 4. Click Save
 
 ### Method 2: Using Command Line
+
 ```bash
 psql -U postgres
 # Enter your password
@@ -50,6 +55,7 @@ CREATE DATABASE crisis_mapping;
 ## Creating Tables & Schema
 
 ### Using PgAdmin
+
 1. Connect to `crisis_mapping` database
 2. Tools → Query Tool
 3. Copy entire contents from `backend/src/database/schema.sql`
@@ -57,19 +63,23 @@ CREATE DATABASE crisis_mapping;
 5. Click Execute
 
 ### Using Command Line
+
 ```bash
 psql -U postgres -d crisis_mapping -f backend/src/database/schema.sql
 ```
 
 ### Using Windows Provisioning Scripts
+
 Both `setup_db_admin.ps1` and `setup_database.bat` authenticate against PostgreSQL using your existing password (never modifying `pg_hba.conf` or hardcoding credentials) and resolve `backend/src/database/schema.sql` relative to the repository directory.
 
 **PowerShell (`setup_db_admin.ps1`)** — prompts securely for your password if `PGPASSWORD` is not set:
+
 ```powershell
 .\setup_db_admin.ps1
 ```
 
 **Command Prompt (`setup_database.bat`)** — requires `PGPASSWORD` to be set in your environment:
+
 ```cmd
 set PGPASSWORD=your_postgres_password
 setup_database.bat
@@ -106,6 +116,7 @@ Should return: `count: 0` (empty table)
 ## Connection Configuration
 
 Edit `backend/.env`:
+
 ```
 USE_POSTGRES=true
 DB_HOST=localhost
@@ -128,11 +139,13 @@ If you provisioned PostgreSQL using an earlier revision of `setup_password.sql`,
 ## Backup & Restore
 
 ### Backup
+
 ```bash
 pg_dump -U postgres crisis_mapping > backup.sql
 ```
 
 ### Restore
+
 ```bash
 psql -U postgres -d crisis_mapping < backup.sql
 ```

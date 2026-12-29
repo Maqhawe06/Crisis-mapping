@@ -149,12 +149,24 @@
   color: #566573;
 }
 
-.demo-kpi-card.navy { border-left-color: #1f618d; }
-.demo-kpi-card.blue { border-left-color: #2980b9; }
-.demo-kpi-card.orange { border-left-color: #e67e22; }
-.demo-kpi-card.risk-low { border-left-color: #27ae60; }
-.demo-kpi-card.risk-moderate { border-left-color: #f39c12; }
-.demo-kpi-card.risk-high { border-left-color: #c0392b; }
+.demo-kpi-card.navy {
+  border-left-color: #1f618d;
+}
+.demo-kpi-card.blue {
+  border-left-color: #2980b9;
+}
+.demo-kpi-card.orange {
+  border-left-color: #e67e22;
+}
+.demo-kpi-card.risk-low {
+  border-left-color: #27ae60;
+}
+.demo-kpi-card.risk-moderate {
+  border-left-color: #f39c12;
+}
+.demo-kpi-card.risk-high {
+  border-left-color: #c0392b;
+}
 
 .demo-charts-grid {
   display: grid;
@@ -265,8 +277,12 @@
   color: white;
 }
 
-.crisis-count-badge.crit { background: #c0392b; }
-.crisis-count-badge.act { background: #e67e22; }
+.crisis-count-badge.crit {
+  background: #c0392b;
+}
+.crisis-count-badge.act {
+  background: #e67e22;
+}
 
 .crisis-none {
   color: #7f8c8d;

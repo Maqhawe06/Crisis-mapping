@@ -3,7 +3,6 @@ const router = express.Router();
 const pool = require('../database/db');
 const { body, validationResult } = require('express-validator');
 const multer = require('multer');
-const fs = require('fs');
 const path = require('path');
 const ExcelJS = require('exceljs');
 const PDFDocument = require('pdfkit');
@@ -15,13 +14,24 @@ const upload = multer({ dest: path.join(__dirname, '../../uploads/') });
 // Validation middleware
 const validateIncident = [
   body('title').trim().notEmpty().withMessage('Title is required'),
-  body('category').isIn(['flood', 'earthquake', 'fire', 'conflict', 'displacement', 'disease', 'infrastructure', 'other']),
+  body('category').isIn([
+    'flood',
+    'earthquake',
+    'fire',
+    'conflict',
+    'displacement',
+    'disease',
+    'infrastructure',
+    'other',
+  ]),
   body('severity').isIn(['low', 'medium', 'high', 'critical']),
   body('latitude').isFloat({ min: -90, max: 90 }),
   body('longitude').isFloat({ min: -180, max: 180 }),
   body('location_name').trim().notEmpty(),
   body('reported_by').trim().notEmpty(),
-  body('reporter_type').optional().isIn(['individual', 'organization', 'emergency', 'government', 'media', 'other']),
+  body('reporter_type')
+    .optional()
+    .isIn(['individual', 'organization', 'emergency', 'government', 'media', 'other']),
   body('reporter_contact').optional({ checkFalsy: true }).isLength({ max: 20 }),
   body('reporter_email').optional({ checkFalsy: true }).isEmail(),
 ];
@@ -38,13 +48,16 @@ function redactForPublic(incident) {
   const lng = Number(incident.longitude);
   return {
     ...incident,
-    reported_by: incident.reporter_type === 'emergency' || incident.reporter_type === 'government'
-      ? (incident.reporter_organization || 'Official Agency')
-      : 'Redacted (Do No Harm)',
+    reported_by:
+      incident.reporter_type === 'emergency' || incident.reporter_type === 'government'
+        ? incident.reporter_organization || 'Official Agency'
+        : 'Redacted (Do No Harm)',
     reporter_contact: null,
     reporter_email: null,
-    latitude: sensitive && Number.isFinite(lat) ? Number((Math.round(lat * 200) / 200).toFixed(4)) : lat,
-    longitude: sensitive && Number.isFinite(lng) ? Number((Math.round(lng * 200) / 200).toFixed(4)) : lng,
+    latitude:
+      sensitive && Number.isFinite(lat) ? Number((Math.round(lat * 200) / 200).toFixed(4)) : lat,
+    longitude:
+      sensitive && Number.isFinite(lng) ? Number((Math.round(lng * 200) / 200).toFixed(4)) : lng,
     privacy_redacted: true,
   };
 }
@@ -148,32 +161,78 @@ router.get('/export/hxl', async (req, res) => {
     const rows = publicMode ? result.rows.map(redactForPublic) : result.rows;
 
     const headers = [
-      'Incident ID', 'Title', 'Sector / Category', 'Severity', 'Status',
-      'Location Name', 'Latitude', 'Longitude', 'Total Affected',
-      'Women Affected', 'Children Affected', 'Elderly Affected', 'PWD Affected',
-      'Responders Deployed', 'Reporting Agency', 'Source Channel', 'Reported Date'
+      'Incident ID',
+      'Title',
+      'Sector / Category',
+      'Severity',
+      'Status',
+      'Location Name',
+      'Latitude',
+      'Longitude',
+      'Total Affected',
+      'Women Affected',
+      'Children Affected',
+      'Elderly Affected',
+      'PWD Affected',
+      'Responders Deployed',
+      'Reporting Agency',
+      'Source Channel',
+      'Reported Date',
     ];
     const hxlTags = [
-      '#meta+id', '#event+name', '#sector', '#severity', '#status',
-      '#loc+name', '#geo+lat', '#geo+lon', '#affected',
-      '#affected+f', '#affected+children', '#affected+elderly', '#affected+pwd',
-      '#capacity+responders', '#org+name', '#meta+source', '#date+reported'
+      '#meta+id',
+      '#event+name',
+      '#sector',
+      '#severity',
+      '#status',
+      '#loc+name',
+      '#geo+lat',
+      '#geo+lon',
+      '#affected',
+      '#affected+f',
+      '#affected+children',
+      '#affected+elderly',
+      '#affected+pwd',
+      '#capacity+responders',
+      '#org+name',
+      '#meta+source',
+      '#date+reported',
     ];
 
     const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const lines = [
       headers.map(esc).join(','),
       hxlTags.map(esc).join(','),
-      ...rows.map((i) => [
-        i.id, i.title, i.category, i.severity, i.status,
-        i.location_name, i.latitude, i.longitude, i.affected_people || 0,
-        i.affected_women || 0, i.affected_children || 0, i.affected_elderly || 0, i.affected_disabilities || 0,
-        i.responders_count || 0, i.reporter_organization || i.reported_by, i.source_channel || 'web', i.created_at
-      ].map(esc).join(','))
+      ...rows.map((i) =>
+        [
+          i.id,
+          i.title,
+          i.category,
+          i.severity,
+          i.status,
+          i.location_name,
+          i.latitude,
+          i.longitude,
+          i.affected_people || 0,
+          i.affected_women || 0,
+          i.affected_children || 0,
+          i.affected_elderly || 0,
+          i.affected_disabilities || 0,
+          i.responders_count || 0,
+          i.reporter_organization || i.reported_by,
+          i.source_channel || 'web',
+          i.created_at,
+        ]
+          .map(esc)
+          .join(',')
+      ),
     ];
 
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader('Content-Disposition', `attachment; filename=crisis_hxl_export_${new Date().toISOString().split('T')[0]}.csv`);
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename=crisis_hxl_export_${new Date().toISOString().split('T')[0]}.csv`
+    );
     res.send(lines.join('\r\n'));
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -190,7 +249,7 @@ router.get('/export/sitrep', async (req, res) => {
         FROM responses r
         JOIN incidents i ON r.incident_id = i.id
         ORDER BY r.created_at DESC
-      `)
+      `),
     ]);
 
     const incidents = incidentsRes.rows;
@@ -210,34 +269,68 @@ router.get('/export/sitrep', async (req, res) => {
 
     const doc = new PDFDocument({ margin: 45, size: 'A4' });
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename=Executive_SitRep_${new Date().toISOString().split('T')[0]}.pdf`);
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename=Executive_SitRep_${new Date().toISOString().split('T')[0]}.pdf`
+    );
     doc.pipe(res);
 
     // Header Banner
     doc.rect(0, 0, doc.page.width, 86).fill('#1b2631');
-    doc.fillColor('#ffffff').fontSize(20).font('Helvetica-Bold').text('EXECUTIVE SITUATION REPORT (SitRep)', 45, 24);
-    doc.fontSize(10).font('Helvetica').fillColor('#d5dbdb')
-      .text(`Crisis Mapping Emergency Operations Centre  |  Generated: ${new Date().toUTCString()}`, 45, 52);
+    doc
+      .fillColor('#ffffff')
+      .fontSize(20)
+      .font('Helvetica-Bold')
+      .text('EXECUTIVE SITUATION REPORT (SitRep)', 45, 24);
+    doc
+      .fontSize(10)
+      .font('Helvetica')
+      .fillColor('#d5dbdb')
+      .text(
+        `Crisis Mapping Emergency Operations Centre  |  Generated: ${new Date().toUTCString()}`,
+        45,
+        52
+      );
 
     doc.moveDown(2.5);
     doc.fillColor('#2c3e50');
 
     // Section 1: Situation Overview
     doc.fontSize(14).font('Helvetica-Bold').text('1. Situation Overview & Key Figures', 45);
-    doc.moveTo(45, doc.y + 3).lineTo(550, doc.y + 3).stroke('#e74c3c');
+    doc
+      .moveTo(45, doc.y + 3)
+      .lineTo(550, doc.y + 3)
+      .stroke('#e74c3c');
     doc.moveDown(0.7);
 
-    doc.fontSize(10).font('Helvetica')
-      .text(`• Total Recorded Incidents: ${incidents.length}   |   Active: ${active.length}   |   Critical Active: ${critical.length}   |   Resolved: ${resolved.length}`)
-      .text(`• Active Affected Population: ${totalAffected.toLocaleString()} people   |   Total Responders Deployed: ${totalResponders}`)
-      .text(`• SADD Vulnerability Breakdown (Active): Women: ${totalWomen} | Children: ${totalChildren} | Elderly: ${totalElderly} | Persons w/ Disabilities: ${totalPwd}`)
-      .text(`• Unserved Response Gaps: ${unservedGaps.length} active incident(s) currently without a dispatched responder unit.`);
+    doc
+      .fontSize(10)
+      .font('Helvetica')
+      .text(
+        `• Total Recorded Incidents: ${incidents.length}   |   Active: ${active.length}   |   Critical Active: ${critical.length}   |   Resolved: ${resolved.length}`
+      )
+      .text(
+        `• Active Affected Population: ${totalAffected.toLocaleString()} people   |   Total Responders Deployed: ${totalResponders}`
+      )
+      .text(
+        `• SADD Vulnerability Breakdown (Active): Women: ${totalWomen} | Children: ${totalChildren} | Elderly: ${totalElderly} | Persons w/ Disabilities: ${totalPwd}`
+      )
+      .text(
+        `• Unserved Response Gaps: ${unservedGaps.length} active incident(s) currently without a dispatched responder unit.`
+      );
 
     doc.moveDown(1.2);
 
     // Section 2: Critical Priority Incidents
-    doc.fontSize(14).font('Helvetica-Bold').fillColor('#c0392b').text('2. Critical Priority Incidents (Immediate Action)');
-    doc.moveTo(45, doc.y + 3).lineTo(550, doc.y + 3).stroke('#c0392b');
+    doc
+      .fontSize(14)
+      .font('Helvetica-Bold')
+      .fillColor('#c0392b')
+      .text('2. Critical Priority Incidents (Immediate Action)');
+    doc
+      .moveTo(45, doc.y + 3)
+      .lineTo(550, doc.y + 3)
+      .stroke('#c0392b');
     doc.moveDown(0.7);
     doc.fillColor('#2c3e50').fontSize(10).font('Helvetica');
 
@@ -246,9 +339,16 @@ router.get('/export/sitrep', async (req, res) => {
     } else {
       critical.forEach((inc, idx) => {
         doc.font('Helvetica-Bold').text(`${idx + 1}. ${inc.title} [${inc.status.toUpperCase()}]`);
-        doc.font('Helvetica').text(`   Location: ${inc.location_name}  |  Category: ${inc.category}  |  Affected: ${inc.affected_people || 0}  |  Responders: ${inc.responders_count || 0}`);
+        doc
+          .font('Helvetica')
+          .text(
+            `   Location: ${inc.location_name}  |  Category: ${inc.category}  |  Affected: ${inc.affected_people || 0}  |  Responders: ${inc.responders_count || 0}`
+          );
         if (inc.description) {
-          doc.fillColor('#566573').text(`   Summary: ${inc.description.slice(0, 180)}`).fillColor('#2c3e50');
+          doc
+            .fillColor('#566573')
+            .text(`   Summary: ${inc.description.slice(0, 180)}`)
+            .fillColor('#2c3e50');
         }
         doc.moveDown(0.4);
       });
@@ -257,8 +357,15 @@ router.get('/export/sitrep', async (req, res) => {
     doc.moveDown(0.8);
 
     // Section 3: 3W Active Partner Coordination
-    doc.fontSize(14).font('Helvetica-Bold').fillColor('#2c3e50').text('3. 3W Coordination Matrix (Who Does What, Where)');
-    doc.moveTo(45, doc.y + 3).lineTo(550, doc.y + 3).stroke('#2980b9');
+    doc
+      .fontSize(14)
+      .font('Helvetica-Bold')
+      .fillColor('#2c3e50')
+      .text('3. 3W Coordination Matrix (Who Does What, Where)');
+    doc
+      .moveTo(45, doc.y + 3)
+      .lineTo(550, doc.y + 3)
+      .stroke('#2980b9');
     doc.moveDown(0.7);
     doc.fontSize(10).font('Helvetica');
 
@@ -278,8 +385,15 @@ router.get('/export/sitrep', async (req, res) => {
     doc.moveDown(0.8);
 
     // Section 4: Unserved Coverage Gaps
-    doc.fontSize(14).font('Helvetica-Bold').fillColor('#d35400').text('4. Unserved Coverage Gaps (Awaiting Dispatch)');
-    doc.moveTo(45, doc.y + 3).lineTo(550, doc.y + 3).stroke('#d35400');
+    doc
+      .fontSize(14)
+      .font('Helvetica-Bold')
+      .fillColor('#d35400')
+      .text('4. Unserved Coverage Gaps (Awaiting Dispatch)');
+    doc
+      .moveTo(45, doc.y + 3)
+      .lineTo(550, doc.y + 3)
+      .stroke('#d35400');
     doc.moveDown(0.7);
     doc.fillColor('#2c3e50').fontSize(10).font('Helvetica');
 
@@ -287,7 +401,9 @@ router.get('/export/sitrep', async (req, res) => {
       doc.text('All active incidents currently have assigned response units.');
     } else {
       unservedGaps.slice(0, 10).forEach((g, idx) => {
-        doc.text(`${idx + 1}. [${g.severity.toUpperCase()}] ${g.title} — ${g.location_name} (Affected: ${g.affected_people || 0}, Status: ${g.status})`);
+        doc.text(
+          `${idx + 1}. [${g.severity.toUpperCase()}] ${g.title} — ${g.location_name} (Affected: ${g.affected_people || 0}, Status: ${g.status})`
+        );
       });
     }
 
@@ -318,7 +434,8 @@ router.get('/', async (req, res) => {
       params.push(status);
     }
 
-    query += ' ORDER BY created_at DESC LIMIT $' + (params.length + 1) + ' OFFSET $' + (params.length + 2);
+    query +=
+      ' ORDER BY created_at DESC LIMIT $' + (params.length + 1) + ' OFFSET $' + (params.length + 2);
     params.push(limit, offset);
 
     const result = await pool.query(query, params);
@@ -335,7 +452,10 @@ router.get('/:id', async (req, res) => {
     const { id } = req.params;
     const incident = await pool.query('SELECT * FROM incidents WHERE id = $1', [id]);
     const responses = await pool.query('SELECT * FROM responses WHERE incident_id = $1', [id]);
-    const activity = await pool.query('SELECT * FROM activity_log WHERE incident_id = $1 ORDER BY created_at DESC', [id]);
+    const activity = await pool.query(
+      'SELECT * FROM activity_log WHERE incident_id = $1 ORDER BY created_at DESC',
+      [id]
+    );
 
     if (incident.rows.length === 0) {
       return res.status(404).json({ error: 'Incident not found' });
@@ -346,7 +466,10 @@ router.get('/:id', async (req, res) => {
     const safeActivity = publicMode
       ? activity.rows.map((act) => ({
           ...act,
-          details: act.action === 'CREATED' ? 'Incident reported (source redacted — Do No Harm)' : act.details,
+          details:
+            act.action === 'CREATED'
+              ? 'Incident reported (source redacted — Do No Harm)'
+              : act.details,
         }))
       : activity.rows;
     res.json({
@@ -368,10 +491,25 @@ router.post('/', upload.single('photo'), validateIncident, async (req, res) => {
 
   try {
     const {
-      title, description, category, severity, latitude, longitude, location_name,
-      reported_by, reporter_type, reporter_organization, reporter_contact, reporter_email,
-      affected_people, affected_women, affected_children, affected_elderly, affected_disabilities,
-      estimated_damage, source_channel
+      title,
+      description,
+      category,
+      severity,
+      latitude,
+      longitude,
+      location_name,
+      reported_by,
+      reporter_type,
+      reporter_organization,
+      reporter_contact,
+      reporter_email,
+      affected_people,
+      affected_women,
+      affected_children,
+      affected_elderly,
+      affected_disabilities,
+      estimated_damage,
+      source_channel,
     } = req.body;
     let photo_url = null;
 
@@ -385,10 +523,26 @@ router.post('/', upload.single('photo'), validateIncident, async (req, res) => {
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
        RETURNING *`,
       [
-        title, description, category, severity, latitude, longitude, location_name,
-        reported_by, reporter_type || 'individual', reporter_organization, reporter_contact, reporter_email,
-        photo_url, affected_people || 0, affected_women || 0, affected_children || 0, affected_elderly || 0, affected_disabilities || 0,
-        estimated_damage, source_channel || 'web'
+        title,
+        description,
+        category,
+        severity,
+        latitude,
+        longitude,
+        location_name,
+        reported_by,
+        reporter_type || 'individual',
+        reporter_organization,
+        reporter_contact,
+        reporter_email,
+        photo_url,
+        affected_people || 0,
+        affected_women || 0,
+        affected_children || 0,
+        affected_elderly || 0,
+        affected_disabilities || 0,
+        estimated_damage,
+        source_channel || 'web',
       ]
     );
 
@@ -413,7 +567,23 @@ router.patch('/:id', validateIncident, async (req, res) => {
 
   try {
     const { id } = req.params;
-    const { title, description, category, severity, status, latitude, longitude, location_name, reported_by, reporter_type, reporter_organization, reporter_contact, reporter_email, affected_people, estimated_damage } = req.body;
+    const {
+      title,
+      description,
+      category,
+      severity,
+      status,
+      latitude,
+      longitude,
+      location_name,
+      reported_by,
+      reporter_type,
+      reporter_organization,
+      reporter_contact,
+      reporter_email,
+      affected_people,
+      estimated_damage,
+    } = req.body;
 
     const result = await pool.query(
       `UPDATE incidents 
@@ -434,7 +604,24 @@ router.patch('/:id', validateIncident, async (req, res) => {
            estimated_damage = COALESCE($15, estimated_damage)
        WHERE id = $16
        RETURNING *`,
-      [title, description, category, severity, status, latitude, longitude, location_name, reported_by, reporter_type, reporter_organization, reporter_contact, reporter_email, affected_people, estimated_damage, id]
+      [
+        title,
+        description,
+        category,
+        severity,
+        status,
+        latitude,
+        longitude,
+        location_name,
+        reported_by,
+        reporter_type,
+        reporter_organization,
+        reporter_contact,
+        reporter_email,
+        affected_people,
+        estimated_damage,
+        id,
+      ]
     );
 
     if (result.rows.length === 0) {
@@ -457,7 +644,7 @@ router.patch('/:id', validateIncident, async (req, res) => {
 router.delete('/:id', async (req, res) => {
   try {
     const { id } = req.params;
-    
+
     const result = await pool.query('DELETE FROM incidents WHERE id = $1 RETURNING id', [id]);
 
     if (result.rows.length === 0) {
@@ -524,7 +711,10 @@ router.post('/:id/responses', async (req, res) => {
     );
 
     const addedCount = Math.max(1, parseInt(team_size, 10) || 4);
-    const nextStatus = check.rows[0].status === 'reported' || check.rows[0].status === 'verified' ? 'responding' : check.rows[0].status;
+    const nextStatus =
+      check.rows[0].status === 'reported' || check.rows[0].status === 'verified'
+        ? 'responding'
+        : check.rows[0].status;
 
     await pool.query(
       `UPDATE incidents
@@ -537,7 +727,11 @@ router.post('/:id/responses', async (req, res) => {
 
     await pool.query(
       'INSERT INTO activity_log (incident_id, action, details) VALUES ($1, $2, $3)',
-      [id, 'DISPATCHED', `${responder_name.trim()} (${response_type.trim()}, +${addedCount} personnel) deployed${resources_deployed ? ` with ${resources_deployed}` : ''}`]
+      [
+        id,
+        'DISPATCHED',
+        `${responder_name.trim()} (${response_type.trim()}, +${addedCount} personnel) deployed${resources_deployed ? ` with ${resources_deployed}` : ''}`,
+      ]
     );
 
     res.status(201).json(responseRow.rows[0]);
@@ -665,7 +859,7 @@ router.get('/export/excel', async (req, res) => {
     ];
 
     // Add data
-    incidents.forEach(incident => {
+    incidents.forEach((incident) => {
       worksheet.addRow({
         id: incident.id,
         title: incident.title,
@@ -693,11 +887,17 @@ router.get('/export/excel', async (req, res) => {
     worksheet.getRow(1).fill = {
       type: 'pattern',
       pattern: 'solid',
-      fgColor: { argb: 'FFE6E6FA' }
+      fgColor: { argb: 'FFE6E6FA' },
     };
 
-    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    res.setHeader('Content-Disposition', `attachment; filename=crisis_incidents_${new Date().toISOString().split('T')[0]}.xlsx`);
+    res.setHeader(
+      'Content-Type',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    );
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename=crisis_incidents_${new Date().toISOString().split('T')[0]}.xlsx`
+    );
 
     await workbook.xlsx.write(res);
     res.end();
@@ -763,9 +963,9 @@ router.get('/export/pdf', async (req, res) => {
     doc.fontSize(14).text('Summary:');
     doc.fontSize(10);
     doc.text(`Total Incidents: ${incidents.length}`);
-    doc.text(`Critical: ${incidents.filter(i => i.severity === 'critical').length}`);
-    doc.text(`High: ${incidents.filter(i => i.severity === 'high').length}`);
-    doc.text(`Active: ${incidents.filter(i => i.status !== 'resolved').length}`);
+    doc.text(`Critical: ${incidents.filter((i) => i.severity === 'critical').length}`);
+    doc.text(`High: ${incidents.filter((i) => i.severity === 'high').length}`);
+    doc.text(`Active: ${incidents.filter((i) => i.status !== 'resolved').length}`);
     doc.moveDown();
 
     // Incidents table
@@ -776,13 +976,17 @@ router.get('/export/pdf', async (req, res) => {
 
       doc.fontSize(12).text(`${index + 1}. ${incident.title}`, { underline: true });
       doc.fontSize(10);
-      doc.text(`Category: ${incident.category} | Severity: ${incident.severity} | Status: ${incident.status}`);
+      doc.text(
+        `Category: ${incident.category} | Severity: ${incident.severity} | Status: ${incident.status}`
+      );
       doc.text(`Location: ${incident.location_name}`);
       doc.text(`Coordinates: ${incident.latitude.toFixed(4)}, ${incident.longitude.toFixed(4)}`);
       doc.text(`Reported by: ${incident.reported_by}`);
       doc.text(`Created: ${new Date(incident.created_at).toLocaleString()}`);
       if (incident.description) {
-        doc.text(`Description: ${incident.description.substring(0, 200)}${incident.description.length > 200 ? '...' : ''}`);
+        doc.text(
+          `Description: ${incident.description.substring(0, 200)}${incident.description.length > 200 ? '...' : ''}`
+        );
       }
       doc.moveDown();
     });

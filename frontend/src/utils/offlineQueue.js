@@ -17,9 +17,7 @@ const FIELD_LABELS = {
 function formatFieldLabel(field) {
   if (!field) return '';
   if (FIELD_LABELS[field]) return FIELD_LABELS[field];
-  return field
-    .replace(/_/g, ' ')
-    .replace(/\b\w/g, (char) => char.toUpperCase());
+  return field.replace(/_/g, ' ').replace(/\b\w/g, (char) => char.toUpperCase());
 }
 
 export function isClientErrorStatus(status) {
@@ -45,7 +43,12 @@ export async function parseApiErrorResponse(response) {
         continue;
       }
       if (item && typeof item === 'object') {
-        const rawMsg = typeof item.msg === 'string' ? item.msg.trim() : typeof item.message === 'string' ? item.message.trim() : '';
+        const rawMsg =
+          typeof item.msg === 'string'
+            ? item.msg.trim()
+            : typeof item.message === 'string'
+              ? item.message.trim()
+              : '';
         const field = item.path || item.param || '';
         const label = formatFieldLabel(field);
 

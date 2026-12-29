@@ -67,16 +67,16 @@ This repo includes [render.yaml](render.yaml) and root [package.json](package.js
 
 ## API Highlights
 
-| Endpoint | Purpose |
-| :--- | :--- |
-| `GET /api/incidents` | Filtered incidents (`x-role: public` enables Do No Harm redaction) |
-| `POST /api/incidents/parse-message` | Parses unstructured WhatsApp/SMS alerts into structured incident JSON |
-| `PATCH /api/incidents/:id/status` | 1-click workflow transition (`reported → verified → responding → resolved`) |
-| `POST /api/incidents/:id/responses` | Dispatches a responder unit & logs to activity audit trail |
-| `GET /api/incidents/coordination/3w` | Returns 3W deployments, SADD totals, and unserved gap zones |
-| `GET /api/incidents/export/sitrep` | Downloads 1-click Executive Situation Report (PDF) |
-| `GET /api/incidents/export/hxl` | Downloads UN OCHA / HDX HXL-tagged CSV |
-| `GET /api/telemetry/outcomes` | Privacy-safe product adoption metrics (completion rate, exports, syncs) |
+| Endpoint                             | Purpose                                                                     |
+| :----------------------------------- | :-------------------------------------------------------------------------- |
+| `GET /api/incidents`                 | Filtered incidents (`x-role: public` enables Do No Harm redaction)          |
+| `POST /api/incidents/parse-message`  | Parses unstructured WhatsApp/SMS alerts into structured incident JSON       |
+| `PATCH /api/incidents/:id/status`    | 1-click workflow transition (`reported → verified → responding → resolved`) |
+| `POST /api/incidents/:id/responses`  | Dispatches a responder unit & logs to activity audit trail                  |
+| `GET /api/incidents/coordination/3w` | Returns 3W deployments, SADD totals, and unserved gap zones                 |
+| `GET /api/incidents/export/sitrep`   | Downloads 1-click Executive Situation Report (PDF)                          |
+| `GET /api/incidents/export/hxl`      | Downloads UN OCHA / HDX HXL-tagged CSV                                      |
+| `GET /api/telemetry/outcomes`        | Privacy-safe product adoption metrics (completion rate, exports, syncs)     |
 
 ---
 
