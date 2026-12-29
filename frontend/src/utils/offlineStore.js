@@ -104,7 +104,14 @@ export function normalizeQueuedEntry(rawItem, index = 0) {
     rawItem._local_id ||
     `offline_${Date.now()}_${index}_${Math.random().toString(36).slice(2, 7)}`;
   const validStatuses = ['pending', 'needs_fix', 'server_error'];
-  const status = validStatuses.includes(rawItem._status) ? rawItem._status : 'pending';
+  let status = validStatuses.includes(rawItem._status) ? rawItem._status : 'pending';
+  if (!validStatuses.includes(rawItem._status) && typeof rawItem._last_status === 'number') {
+    if (rawItem._last_status >= 400 && rawItem._last_status < 500) {
+      status = 'needs_fix';
+    } else if (rawItem._last_status >= 500) {
+      status = 'server_error';
+    }
+  }
 
   return {
     ...rawItem,

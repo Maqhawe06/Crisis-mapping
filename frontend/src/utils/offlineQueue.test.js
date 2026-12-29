@@ -179,22 +179,52 @@ describe('offlineQueue & IndexedDB offlineStore', () => {
   });
 
   test('migrates legacy localStorage queue entries into IndexedDB and clears legacy key', async () => {
-    const legacyEntry = {
-      title: 'Legacy offline outage',
-      category: 'infrastructure',
-      severity: 'medium',
-      location_name: 'Nkulumane',
-      reported_by: 'Sipho Moyo',
-      _local_id: 'legacy_1',
-      _queued_at: '2026-01-01T10:00:00.000Z',
-    };
-    localStorage.setItem(LEGACY_QUEUE_KEY, JSON.stringify([legacyEntry]));
+    const legacyEntries = [
+      {
+        title: 'Legacy offline outage',
+        category: 'infrastructure',
+        severity: 'medium',
+        location_name: 'Nkulumane',
+        reported_by: 'Sipho Moyo',
+        _local_id: 'legacy_1',
+        _queued_at: '2026-01-01T10:00:00.000Z',
+      },
+      {
+        title: 'Legacy 400 validation failure',
+        category: 'flood',
+        severity: 'high',
+        location_name: 'Tsholotsho',
+        reported_by: 'Nomsa Dube',
+        _local_id: 'legacy_400',
+        _queued_at: '2026-01-01T10:05:00.000Z',
+        _last_status: 400,
+        _last_error: 'Email address is invalid',
+      },
+      {
+        title: 'Legacy 503 server failure',
+        category: 'fire',
+        severity: 'critical',
+        location_name: 'Bulawayo',
+        reported_by: 'Thabo Ncube',
+        _local_id: 'legacy_503',
+        _queued_at: '2026-01-01T10:10:00.000Z',
+        _last_status: 503,
+        _last_error: 'Service temporarily unavailable',
+      },
+    ];
+    localStorage.setItem(LEGACY_QUEUE_KEY, JSON.stringify(legacyEntries));
 
     const items = await getOfflineQueue();
-    expect(items).toHaveLength(1);
+    expect(items).toHaveLength(3);
     expect(items[0]._local_id).toBe('legacy_1');
     expect(items[0].title).toBe('Legacy offline outage');
     expect(items[0]._status).toBe('pending');
+    expect(items[1]._local_id).toBe('legacy_400');
+    expect(items[1]._status).toBe('needs_fix');
+    expect(items[1]._last_error).toBe('Email address is invalid');
+    expect(items[2]._local_id).toBe('legacy_503');
+    expect(items[2]._status).toBe('server_error');
+    expect(items[2]._last_error).toBe('Service temporarily unavailable');
     expect(localStorage.getItem(LEGACY_QUEUE_KEY)).toBeNull();
   });
 
