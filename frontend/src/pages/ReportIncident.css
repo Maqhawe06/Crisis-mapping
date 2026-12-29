@@ -116,6 +116,12 @@
   transform: translateY(-2px);
 }
 
+.btn-secondary:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  transform: none;
+}
+
 .location-buttons {
   display: flex;
   gap: 10px;
@@ -123,11 +129,43 @@
   flex-wrap: wrap;
 }
 
+.location-feedback {
+  margin-top: 10px;
+  min-height: 22px;
+}
+
+.location-notice,
+.location-error {
+  padding: 8px 12px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.location-notice {
+  background: #eaf4fc;
+  color: #1f618d;
+  border: 1px solid #aed6f1;
+}
+
+.location-error {
+  background: #fdedec;
+  color: #a93226;
+  border: 1px solid #f5b7b1;
+}
+
 .map-selector {
-  margin-top: 15px;
+  margin-top: 12px;
   border: 1px solid #ddd;
   border-radius: 8px;
   overflow: hidden;
+  background: #eef2f5;
+}
+
+.location-picker-map {
+  width: 100%;
+  height: 340px;
 }
 
 .map-instructions {

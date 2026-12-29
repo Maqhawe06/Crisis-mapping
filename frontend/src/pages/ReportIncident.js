@@ -1,8 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import './ReportIncident.css';
 import { FiMapPin, FiUser, FiPhone, FiMail, FiMessageSquare, FiWifiOff, FiWifi, FiRefreshCw, FiUsers } from 'react-icons/fi';
-import Map from './Map';
+import LocationPickerMap from '../components/LocationPickerMap';
 import { reverseGeocode, formatAddress } from '../utils/geocoding';
 import {
   getOfflineQueue,
@@ -19,15 +19,15 @@ const INITIAL_FORM_DATA = {
   description: '',
   category: 'other',
   severity: 'medium',
-  latitude: -20.15,
-  longitude: 28.5833,
+  latitude: '',
+  longitude: '',
   location_name: '',
   reported_by: '',
   reporter_type: 'individual',
   reporter_organization: '',
   reporter_contact: '',
   reporter_email: '',
-  affected_people: 0,
+  affected_people: '',
   affected_women: 0,
   affected_children: 0,
   affected_elderly: 0,
@@ -42,12 +42,26 @@ const SAMPLE_MESSAGES = {
   sn: 'CHIMBI CHIMBI: Mvura yakawanda yaputsa pombi huru kuCowdray Park pedyo nechikoro. Vanhu vanosvika 400 kusanganisira madzimai 120 nevana 85 havana mvura yakachena, kune njodzi yekolera!',
 };
 
+const parseCoordinate = (value) => {
+  if (value === '' || value === null || value === undefined) {
+    return NaN;
+  }
+  return typeof value === 'number' ? value : parseFloat(value);
+};
+
+const formatFallbackLocation = (lat, lng) => `Lat: ${lat.toFixed(4)}, Lng: ${lng.toFixed(4)}`;
+
 function ReportIncident({ onIncidentCreated }) {
   const navigate = useNavigate();
+  const geocodeRequestIdRef = useRef(0);
   const [formData, setFormData] = useState(INITIAL_FORM_DATA);
   const [loading, setLoading] = useState(false);
   const [photoFile, setPhotoFile] = useState(null);
   const [showMap, setShowMap] = useState(false);
+  const [locating, setLocating] = useState(false);
+  const [geocoding, setGeocoding] = useState(false);
+  const [locationError, setLocationError] = useState(null);
+  const [locationNotice, setLocationNotice] = useState(null);
   const [submitAlert, setSubmitAlert] = useState(null);
   const [editingQueueId, setEditingQueueId] = useState(null);
 
@@ -92,10 +106,22 @@ function ReportIncident({ onIncidentCreated }) {
 
   const handleChange = (e) => {
     const { name, value, type } = e.target;
-    setFormData({
-      ...formData,
-      [name]: type === 'number' ? (value === '' ? 0 : parseFloat(value)) : value,
-    });
+    let nextValue = value;
+    if (type === 'number') {
+      if (value === '') {
+        nextValue = '';
+      } else {
+        const parsed = parseFloat(value);
+        nextValue = Number.isNaN(parsed) ? '' : parsed;
+      }
+    }
+    if (name === 'latitude' || name === 'longitude') {
+      setLocationError(null);
+    }
+    setFormData((prev) => ({
+      ...prev,
+      [name]: nextValue,
+    }));
   };
 
   const handleFileChange = (e) => {
@@ -174,6 +200,7 @@ function ReportIncident({ onIncidentCreated }) {
     });
     setFormData(restored);
     setEditingQueueId(item._local_id || null);
+    setLocationError(null);
     setSubmitAlert(null);
   };
 
@@ -186,18 +213,55 @@ function ReportIncident({ onIncidentCreated }) {
   };
 
   const handleGetLocation = () => {
-    if (navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition((position) => {
-        setFormData({
-          ...formData,
+    if (!navigator.geolocation) {
+      setLocationNotice(null);
+      setLocationError('Geolocation is not supported by your browser. Enter coordinates manually or select a location on the map.');
+      return;
+    }
+
+    setLocating(true);
+    setLocationError(null);
+    setLocationNotice('Detecting your current location...');
+
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        setFormData((prev) => ({
+          ...prev,
           latitude: position.coords.latitude,
           longitude: position.coords.longitude,
-        });
-      });
-    }
+        }));
+        setLocating(false);
+        setLocationError(null);
+        setLocationNotice('Current coordinates captured.');
+      },
+      (error) => {
+        setLocating(false);
+        setLocationNotice(null);
+        let message = 'Unable to retrieve your current location. Please enter coordinates manually or select on the map.';
+        if (error && error.code === 1) {
+          message = 'Location permission denied. Please allow location access or select a location on the map.';
+        } else if (error && error.code === 2) {
+          message = 'Location information is unavailable. Please enter coordinates manually or select on the map.';
+        } else if (error && error.code === 3) {
+          message = 'Location request timed out. Please try again or select a location on the map.';
+        }
+        setLocationError(message);
+      },
+      {
+        enableHighAccuracy: true,
+        timeout: 10000,
+        maximumAge: 60000,
+      }
+    );
   };
 
   const handleMapLocationSelect = async (latlng) => {
+    const requestId = ++geocodeRequestIdRef.current;
+    const fallbackName = formatFallbackLocation(latlng.lat, latlng.lng);
+
+    setLocationError(null);
+    setGeocoding(true);
+    setLocationNotice('Looking up address for selected coordinates...');
     setFormData((prev) => ({
       ...prev,
       latitude: latlng.lat,
@@ -206,35 +270,68 @@ function ReportIncident({ onIncidentCreated }) {
 
     try {
       const geocodeResult = await reverseGeocode(latlng.lat, latlng.lng);
-      if (geocodeResult) {
-        const locationName = formatAddress(geocodeResult);
-        setFormData((prev) => ({
-          ...prev,
-          location_name: locationName || `Lat: ${latlng.lat.toFixed(4)}, Lng: ${latlng.lng.toFixed(4)}`,
-        }));
+      if (requestId !== geocodeRequestIdRef.current) {
+        return;
       }
+
+      const locationName = formatAddress(geocodeResult);
+      setFormData((prev) => ({
+        ...prev,
+        location_name: locationName || fallbackName,
+      }));
+      setLocationNotice(
+        locationName
+          ? `Selected location: ${locationName}`
+          : 'Address unavailable — using coordinates as location name.'
+      );
     } catch (error) {
+      if (requestId !== geocodeRequestIdRef.current) {
+        return;
+      }
       console.error('Error during reverse geocoding:', error);
       setFormData((prev) => ({
         ...prev,
-        location_name: `Lat: ${latlng.lat.toFixed(4)}, Lng: ${latlng.lng.toFixed(4)}`,
+        location_name: fallbackName,
       }));
+      setLocationNotice('Could not look up address name — using coordinates instead.');
+    } finally {
+      if (requestId === geocodeRequestIdRef.current) {
+        setGeocoding(false);
+        setShowMap(false);
+      }
     }
-
-    setShowMap(false);
   };
 
   const effectivelyOffline = !isOnline || simulateOffline;
 
-  const saveCurrentReportOffline = (headline) => {
+  const getNormalizedFormData = () => {
+    const lat = parseCoordinate(formData.latitude);
+    const lng = parseCoordinate(formData.longitude);
+    if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lng) || lng < -180 || lng > 180) {
+      return null;
+    }
+    return {
+      ...formData,
+      latitude: lat,
+      longitude: lng,
+      affected_people: formData.affected_people === '' ? 0 : formData.affected_people,
+      affected_women: formData.affected_women === '' ? 0 : formData.affected_women,
+      affected_children: formData.affected_children === '' ? 0 : formData.affected_children,
+      affected_elderly: formData.affected_elderly === '' ? 0 : formData.affected_elderly,
+      affected_disabilities: formData.affected_disabilities === '' ? 0 : formData.affected_disabilities,
+    };
+  };
+
+  const saveCurrentReportOffline = (headline, payload) => {
+    const dataToQueue = payload || getNormalizedFormData() || formData;
     if (editingQueueId) {
       removeOfflineReport(editingQueueId);
       setEditingQueueId(null);
     }
     const hadPhoto = Boolean(photoFile);
-    enqueueOfflineReport(formData, { hadPhoto });
+    enqueueOfflineReport(dataToQueue, { hadPhoto });
     setQueuedReports(getOfflineQueue());
-    trackOutcome('offline_queued', { durationMs: Date.now() - startedAt, metadata: { category: formData.category } });
+    trackOutcome('offline_queued', { durationMs: Date.now() - startedAt, metadata: { category: dataToQueue.category } });
     setSubmitAlert({
       type: 'queued',
       title: headline,
@@ -243,19 +340,29 @@ function ReportIncident({ onIncidentCreated }) {
   };
 
   const submitReport = async () => {
+    const normalizedData = getNormalizedFormData();
+    if (!normalizedData) {
+      setLocationError('Please provide valid coordinates (latitude between -90 and 90, longitude between -180 and 180).');
+      return;
+    }
+
+    setLocationError(null);
     setLoading(true);
     setSubmitAlert(null);
 
     if (effectivelyOffline) {
-      saveCurrentReportOffline('Saved to Offline Queue! It will auto-sync as soon as connectivity is restored.');
+      saveCurrentReportOffline(
+        'Saved to Offline Queue! It will auto-sync as soon as connectivity is restored.',
+        normalizedData
+      );
       setLoading(false);
       return;
     }
 
     try {
       const formDataToSend = new FormData();
-      Object.keys(formData).forEach((key) => {
-        formDataToSend.append(key, formData[key]);
+      Object.keys(normalizedData).forEach((key) => {
+        formDataToSend.append(key, normalizedData[key]);
       });
       if (photoFile) {
         formDataToSend.append('photo', photoFile);
@@ -274,7 +381,7 @@ function ReportIncident({ onIncidentCreated }) {
         }
         trackOutcome('report_submitted', {
           durationMs: Date.now() - startedAt,
-          metadata: { source: formData.source_channel, category: formData.category },
+          metadata: { source: normalizedData.source_channel, category: normalizedData.category },
         });
         if (onIncidentCreated) onIncidentCreated();
         navigate('/incidents');
@@ -300,7 +407,10 @@ function ReportIncident({ onIncidentCreated }) {
       }
     } catch (error) {
       console.error('Network error — queuing offline:', error);
-      saveCurrentReportOffline('Network unreachable — report safely queued offline and will sync automatically.');
+      saveCurrentReportOffline(
+        'Network unreachable — report safely queued offline and will sync automatically.',
+        normalizedData
+      );
     } finally {
       setLoading(false);
     }
@@ -520,22 +630,30 @@ function ReportIncident({ onIncidentCreated }) {
           <h3><FiMapPin /> Location Coordinates</h3>
           <div className="form-row">
             <div className="form-group">
-              <label>Latitude *</label>
+              <label htmlFor="latitude">Latitude *</label>
               <input
+                id="latitude"
                 type="number"
                 name="latitude"
+                min="-90"
+                max="90"
                 step="0.00001"
+                placeholder="e.g., -20.1434"
                 value={formData.latitude}
                 onChange={handleChange}
                 required
               />
             </div>
             <div className="form-group">
-              <label>Longitude *</label>
+              <label htmlFor="longitude">Longitude *</label>
               <input
+                id="longitude"
                 type="number"
                 name="longitude"
+                min="-180"
+                max="180"
                 step="0.00001"
+                placeholder="e.g., 28.5873"
                 value={formData.longitude}
                 onChange={handleChange}
                 required
@@ -543,23 +661,47 @@ function ReportIncident({ onIncidentCreated }) {
             </div>
           </div>
           <div className="location-buttons">
-            <button type="button" className="btn-secondary" onClick={handleGetLocation}>
-              Get Current Location
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={handleGetLocation}
+              disabled={locating}
+            >
+              {locating ? 'Getting Location...' : 'Get Current Location'}
             </button>
-            <button type="button" className="btn-secondary" onClick={() => setShowMap(!showMap)}>
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => setShowMap((prev) => !prev)}
+            >
               {showMap ? 'Hide Map' : 'Select on Map'}
             </button>
           </div>
 
+          <div className="location-feedback" aria-live="polite">
+            {locationError && (
+              <div className="location-error" role="alert">
+                {locationError}
+              </div>
+            )}
+            {!locationError && (geocoding || locating || locationNotice) && (
+              <div className="location-notice" role="status">
+                {locationNotice || (geocoding ? 'Looking up address...' : 'Detecting your current location...')}
+              </div>
+            )}
+          </div>
+
           {showMap && (
             <div className="map-selector">
-              <Map
-                incidents={[]}
+              <LocationPickerMap
+                latitude={formData.latitude}
+                longitude={formData.longitude}
                 onLocationSelect={handleMapLocationSelect}
-                showLocationSelector={true}
               />
               <div className="map-instructions">
-                Click on the map to select the exact location of the incident
+                {geocoding
+                  ? 'Looking up address for selected coordinates...'
+                  : 'Click on the map to select the exact location of the incident'}
               </div>
             </div>
           )}
