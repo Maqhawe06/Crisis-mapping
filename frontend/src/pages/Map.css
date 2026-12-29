@@ -135,6 +135,22 @@
   flex-wrap: wrap;
 }
 
+.map-search-input {
+  padding: 7px 10px;
+  border: 1px solid #dce1e6;
+  border-radius: 6px;
+  font-size: 13px;
+  background: white;
+  color: #2c3e50;
+  min-width: 185px;
+}
+
+.map-search-input:focus,
+.map-select:focus {
+  outline: none;
+  border-color: #2c3e50;
+}
+
 .map-select {
   padding: 7px 10px;
   border: 1px solid #dce1e6;
@@ -142,6 +158,29 @@
   font-size: 13px;
   background: white;
   color: #2c3e50;
+}
+
+.clear-all-btn {
+  padding: 7px 12px;
+  border: 1px solid #dce1e6;
+  border-radius: 6px;
+  background: #f8f9fa;
+  color: #2c3e50;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.clear-all-btn:hover:not(:disabled) {
+  background: #e74c3c;
+  border-color: #e74c3c;
+  color: white;
+}
+
+.clear-all-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .time-filter {
@@ -241,6 +280,61 @@
 .custom-crisis-pin {
   background: transparent;
   border: none;
+}
+
+/* Severity-aware numbered cluster badges */
+.crisis-cluster-icon {
+  background: transparent;
+  border: none;
+}
+
+.crisis-cluster-badge {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 13px;
+  color: #ffffff;
+  border: 3px solid rgba(255, 255, 255, 0.92);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.4), 0 0 0 5px var(--cluster-halo, rgba(52, 152, 219, 0.35));
+  background: var(--cluster-bg, #3498db);
+  transition: transform 0.15s ease;
+}
+
+.crisis-cluster-badge:hover {
+  transform: scale(1.08);
+}
+
+.crisis-cluster-badge.cluster-md {
+  font-size: 14px;
+}
+
+.crisis-cluster-badge.cluster-lg {
+  font-size: 15px;
+}
+
+.crisis-cluster-badge.cluster-sev-critical {
+  --cluster-bg: #e74c3c;
+  --cluster-halo: rgba(231, 76, 60, 0.38);
+}
+
+.crisis-cluster-badge.cluster-sev-high {
+  --cluster-bg: #f39c12;
+  --cluster-halo: rgba(243, 156, 18, 0.38);
+}
+
+.crisis-cluster-badge.cluster-sev-medium {
+  --cluster-bg: #f1c40f;
+  --cluster-halo: rgba(241, 196, 15, 0.38);
+  color: #1f2d3d;
+}
+
+.crisis-cluster-badge.cluster-sev-low {
+  --cluster-bg: #27ae60;
+  --cluster-halo: rgba(39, 174, 96, 0.38);
 }
 
 .pin-wrapper {

@@ -1,11 +1,14 @@
 import React from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import './Navbar.css';
 import { FiMapPin, FiPlus, FiList, FiActivity, FiMail, FiSettings, FiAlertTriangle, FiLayers, FiShield, FiGlobe, FiTrendingUp } from 'react-icons/fi';
 import { useLanguage } from '../context/LanguageContext';
+import { getFilterSearchString } from '../utils/incidentFilters';
 
 function Navbar({ onContactClick, role = 'eoc', onRoleChange }) {
   const { t, openPortal } = useLanguage();
+  const location = useLocation();
+  const filterSearch = getFilterSearchString(location.search);
 
   return (
     <nav className="navbar">
@@ -20,7 +23,7 @@ function Navbar({ onContactClick, role = 'eoc', onRoleChange }) {
             </Link>
           </li>
           <li className="nav-item">
-            <Link to="/map" className="nav-link">
+            <Link to={`/map${filterSearch}`} className="nav-link">
               <FiMapPin /> {t.navMap}
             </Link>
           </li>
@@ -35,7 +38,7 @@ function Navbar({ onContactClick, role = 'eoc', onRoleChange }) {
             </Link>
           </li>
           <li className="nav-item">
-            <Link to="/incidents" className="nav-link">
+            <Link to={`/incidents${filterSearch}`} className="nav-link">
               <FiList /> {t.navIncidents}
             </Link>
           </li>
