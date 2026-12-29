@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { MapContainer, TileLayer, Marker, Popup, Circle, useMapEvents, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import './Map.css';
@@ -120,15 +120,50 @@ function FitBoundsHelper({ trigger, incidents }) {
   return null;
 }
 
+function MapViewController({ lat, lng, zoom }) {
+  const map = useMap();
+
+  useEffect(() => {
+    if (lat !== null && lng !== null) {
+      map.setView([lat, lng], zoom);
+    }
+  }, [map, lat, lng, zoom]);
+
+  return null;
+}
+
 function Map({ incidents: initialIncidents, onLocationSelect, showLocationSelector = false }) {
+  const [searchParams] = useSearchParams();
+  const rawLat = searchParams.get('lat');
+  const rawLng = searchParams.get('lng');
+  const rawZoom = searchParams.get('zoom');
+  const wardParam = searchParams.get('ward') || '';
+
+  const parsedLat = rawLat !== null && rawLat !== '' ? Number(rawLat) : NaN;
+  const parsedLng = rawLng !== null && rawLng !== '' ? Number(rawLng) : NaN;
+  const parsedZoom = rawZoom !== null && rawZoom !== '' ? parseInt(rawZoom, 10) : NaN;
+  const hasUrlCoords =
+    Number.isFinite(parsedLat) &&
+    Number.isFinite(parsedLng) &&
+    parsedLat >= -90 &&
+    parsedLat <= 90 &&
+    parsedLng >= -180 &&
+    parsedLng <= 180;
+  const targetZoom =
+    Number.isFinite(parsedZoom) && parsedZoom >= 1 && parsedZoom <= 18
+      ? parsedZoom
+      : hasUrlCoords
+      ? 12
+      : 11;
+
   const [currentCoords, setCurrentCoords] = useState(null);
   const [incidents, setIncidents] = useState(initialIncidents || []);
   const [lastUpdate, setLastUpdate] = useState(new Date());
   const [showHeatmap, setShowHeatmap] = useState(false);
   const [showImpactZones, setShowImpactZones] = useState(true);
   const [basemap, setBasemap] = useState('dark');
-  const [severityFilter, setSeverityFilter] = useState('all');
-  const [categoryFilter, setCategoryFilter] = useState('all');
+  const [severityFilter, setSeverityFilter] = useState(() => searchParams.get('severity') || 'all');
+  const [categoryFilter, setCategoryFilter] = useState(() => searchParams.get('category') || 'all');
   const [timeFilter, setTimeFilter] = useState('');
   const [fitTrigger, setFitTrigger] = useState(0);
 
@@ -190,6 +225,9 @@ function Map({ incidents: initialIncidents, onLocationSelect, showLocationSelect
   };
 
   const getCenter = () => {
+    if (hasUrlCoords) {
+      return [parsedLat, parsedLng];
+    }
     if (filteredIncidents.length > 0) {
       const centerLat = filteredIncidents.reduce((sum, i) => sum + Number(i.latitude), 0) / filteredIncidents.length;
       const centerLng = filteredIncidents.reduce((sum, i) => sum + Number(i.longitude), 0) / filteredIncidents.length;
@@ -209,6 +247,11 @@ function Map({ incidents: initialIncidents, onLocationSelect, showLocationSelect
             <span className="incident-count">
               {filteredIncidents.length} of {incidents.length} incidents
             </span>
+            {wardParam && (
+              <span className="focused-ward-badge" data-testid="focused-ward-badge">
+                Focused ward: {wardParam.replace(/_/g, ' ')}
+              </span>
+            )}
             <span className="last-update">Updated {lastUpdate.toLocaleTimeString()}</span>
           </div>
         </div>
@@ -329,7 +372,7 @@ function Map({ incidents: initialIncidents, onLocationSelect, showLocationSelect
       <div className={`map-stage basemap-${basemap}`}>
         <MapContainer
           center={getCenter()}
-          zoom={11}
+          zoom={targetZoom}
           className="map-container"
         >
           <TileLayer
@@ -338,6 +381,11 @@ function Map({ incidents: initialIncidents, onLocationSelect, showLocationSelect
             attribution={activeBasemap.attribution}
           />
 
+          <MapViewController
+            lat={hasUrlCoords ? parsedLat : null}
+            lng={hasUrlCoords ? parsedLng : null}
+            zoom={targetZoom}
+          />
           <HeatmapController showHeatmap={showHeatmap} incidents={filteredIncidents} />
           <FitBoundsHelper trigger={fitTrigger} incidents={filteredIncidents} />
 

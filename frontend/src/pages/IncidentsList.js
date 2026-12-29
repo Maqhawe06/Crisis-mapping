@@ -1,12 +1,35 @@
-import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useState, useEffect } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import './IncidentsList.css';
 import { FiEdit2, FiTrash2, FiEye } from 'react-icons/fi';
 
 function IncidentsList({ incidents, onRefresh }) {
   const navigate = useNavigate();
-  const [filters, setFilters] = useState({ category: '', severity: '', status: '' });
-  const [searchTerm, setSearchTerm] = useState('');
+  const [searchParams] = useSearchParams();
+  const [filters, setFilters] = useState(() => ({
+    category: searchParams.get('category') || '',
+    severity: searchParams.get('severity') || '',
+    status: searchParams.get('status') || '',
+  }));
+  const [searchTerm, setSearchTerm] = useState(() => searchParams.get('search') || '');
+
+  useEffect(() => {
+    const nextSearch = searchParams.get('search');
+    const nextCategory = searchParams.get('category');
+    const nextSeverity = searchParams.get('severity');
+    const nextStatus = searchParams.get('status');
+
+    if (nextSearch !== null) {
+      setSearchTerm(nextSearch);
+    }
+    if (nextCategory !== null || nextSeverity !== null || nextStatus !== null) {
+      setFilters((prev) => ({
+        category: nextCategory !== null ? nextCategory : prev.category,
+        severity: nextSeverity !== null ? nextSeverity : prev.severity,
+        status: nextStatus !== null ? nextStatus : prev.status,
+      }));
+    }
+  }, [searchParams]);
 
   const getSeverityColor = (severity) => {
     const colors = {
@@ -40,12 +63,14 @@ function IncidentsList({ incidents, onRefresh }) {
   };
 
   const filteredIncidents = incidents.filter((incident) => {
+    const query = searchTerm.toLowerCase();
+    const title = String(incident.title || '').toLowerCase();
+    const location = String(incident.location_name || '').toLowerCase();
     return (
       (filters.category === '' || incident.category === filters.category) &&
       (filters.severity === '' || incident.severity === filters.severity) &&
       (filters.status === '' || incident.status === filters.status) &&
-      (searchTerm === '' || incident.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        incident.location_name.toLowerCase().includes(searchTerm.toLowerCase()))
+      (query === '' || title.includes(query) || location.includes(query))
     );
   });
 

@@ -151,10 +151,13 @@ const SCENARIO_MODIFIERS = {
   },
 };
 
+const DEFAULT_REGION_ID = 'cowdray_park';
+const LIVE_CACHE_TTL_MS = 60 * 60 * 1000;
+const FALLBACK_CACHE_TTL_MS = 20 * 1000;
+
 let liveCache = {
-  fetchedAt: 0,
-  worldBank: null,
-  weather: null,
+  worldBank: { fetchedAt: 0, data: null },
+  weatherByRegion: {},
 };
 
 async function fetchWorldBankLive() {
@@ -198,12 +201,12 @@ async function fetchWorldBankLive() {
   }
 }
 
-async function fetchOpenMeteoLive() {
+async function fetchOpenMeteoLive(region) {
+  const targetRegion = region || ZIMSTAT_REGIONS.find((r) => r.id === DEFAULT_REGION_ID) || ZIMSTAT_REGIONS[0];
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 6000);
   try {
-    const url =
-      'https://api.open-meteo.com/v1/forecast?latitude=-20.15&longitude=28.5833&daily=precipitation_sum,wind_speed_10m_max,temperature_2m_max&timezone=Africa%2FHarare';
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(targetRegion.latitude)}&longitude=${encodeURIComponent(targetRegion.longitude)}&daily=precipitation_sum,wind_speed_10m_max,temperature_2m_max&timezone=Africa%2FHarare`;
     const res = await fetch(url, { signal: controller.signal });
     const data = await res.json();
     if (!res.ok || !data?.daily?.time) {
@@ -224,7 +227,10 @@ async function fetchOpenMeteoLive() {
 
     return {
       source: 'live_open_meteo_api',
-      location: 'Bulawayo Metro (-20.15, 28.58)',
+      region_id: targetRegion.id,
+      latitude: targetRegion.latitude,
+      longitude: targetRegion.longitude,
+      location: `${targetRegion.name} (${Number(targetRegion.latitude).toFixed(2)}, ${Number(targetRegion.longitude).toFixed(2)})`,
       total_7day_rain_mm: total7DayRain,
       flood_risk_level: floodRiskLevel,
       daily: days,
@@ -234,54 +240,69 @@ async function fetchOpenMeteoLive() {
   }
 }
 
-async function getCachedExternalData(forceRefresh = false) {
+async function getCachedExternalData(forceRefresh = false, region) {
+  const targetRegion = region || ZIMSTAT_REGIONS.find((r) => r.id === DEFAULT_REGION_ID) || ZIMSTAT_REGIONS[0];
   const now = Date.now();
-  const isLiveCached =
-    liveCache.worldBank?.source === 'live_world_bank_api' &&
-    liveCache.weather?.source === 'live_open_meteo_api';
-  const ttl = isLiveCached ? 60 * 60 * 1000 : 20 * 1000;
-  if (!forceRefresh && liveCache.worldBank && now - liveCache.fetchedAt < ttl) {
-    return liveCache;
-  }
 
-  let worldBank = null;
-  let weather = null;
+  const wbCache = liveCache.worldBank;
+  const wbTtl = wbCache.data?.source === 'live_world_bank_api' ? LIVE_CACHE_TTL_MS : FALLBACK_CACHE_TTL_MS;
+  const hasValidWb = !forceRefresh && wbCache.data && now - wbCache.fetchedAt < wbTtl;
 
-  try {
-    worldBank = await fetchWorldBankLive();
-  } catch (err) {
-    console.warn('World Bank API fallback:', err.message);
-    const last = FALLBACK_WB_SERIES[FALLBACK_WB_SERIES.length - 1];
-    worldBank = {
-      source: 'verified_offline_world_bank_baseline',
-      country: 'Zimbabwe (ZWE)',
-      series: FALLBACK_WB_SERIES,
-      national_growth_pct: 2.11,
-      urban_growth_pct: 2.38,
-      latest_observed_year: last.year,
-      latest_observed_population: last.population,
-    };
-  }
+  const weatherCache = liveCache.weatherByRegion[targetRegion.id];
+  const weatherTtl =
+    weatherCache?.data?.source === 'live_open_meteo_api' ? LIVE_CACHE_TTL_MS : FALLBACK_CACHE_TTL_MS;
+  const hasValidWeather = !forceRefresh && weatherCache?.data && now - weatherCache.fetchedAt < weatherTtl;
 
-  try {
-    weather = await fetchOpenMeteoLive();
-  } catch (err) {
-    console.warn('Open-Meteo fallback:', err.message);
-    weather = {
-      source: 'offline_seasonal_baseline',
-      location: 'Bulawayo Metro (-20.15, 28.58)',
-      total_7day_rain_mm: 34.5,
-      flood_risk_level: 'moderate',
-      daily: [],
-    };
-  }
+  const [worldBank, weather] = await Promise.all([
+    hasValidWb
+      ? Promise.resolve(wbCache.data)
+      : (async () => {
+          try {
+            const wb = await fetchWorldBankLive();
+            liveCache.worldBank = { fetchedAt: now, data: wb };
+            return wb;
+          } catch (err) {
+            console.warn('World Bank API fallback:', err.message);
+            const last = FALLBACK_WB_SERIES[FALLBACK_WB_SERIES.length - 1];
+            const fallbackWb = {
+              source: 'verified_offline_world_bank_baseline',
+              country: 'Zimbabwe (ZWE)',
+              series: FALLBACK_WB_SERIES,
+              national_growth_pct: 2.11,
+              urban_growth_pct: 2.38,
+              latest_observed_year: last.year,
+              latest_observed_population: last.population,
+            };
+            liveCache.worldBank = { fetchedAt: now, data: fallbackWb };
+            return fallbackWb;
+          }
+        })(),
+    hasValidWeather
+      ? Promise.resolve(weatherCache.data)
+      : (async () => {
+          try {
+            const w = await fetchOpenMeteoLive(targetRegion);
+            liveCache.weatherByRegion[targetRegion.id] = { fetchedAt: now, data: w };
+            return w;
+          } catch (err) {
+            console.warn(`Open-Meteo fallback (${targetRegion.id}):`, err.message);
+            const fallbackWeather = {
+              source: 'offline_seasonal_baseline',
+              region_id: targetRegion.id,
+              latitude: targetRegion.latitude,
+              longitude: targetRegion.longitude,
+              location: `${targetRegion.name} (${Number(targetRegion.latitude).toFixed(2)}, ${Number(targetRegion.longitude).toFixed(2)})`,
+              total_7day_rain_mm: 34.5,
+              flood_risk_level: 'moderate',
+              daily: [],
+            };
+            liveCache.weatherByRegion[targetRegion.id] = { fetchedAt: now, data: fallbackWeather };
+            return fallbackWeather;
+          }
+        })(),
+  ]);
 
-  liveCache = {
-    fetchedAt: now,
-    worldBank,
-    weather,
-  };
-  return liveCache;
+  return { worldBank, weather };
 }
 
 function projectPopulation(basePop, baseYear, targetYear, annualRatePct) {
@@ -289,18 +310,22 @@ function projectPopulation(basePop, baseYear, targetYear, annualRatePct) {
   return Math.round(basePop * Math.pow(1 + annualRatePct / 100, years));
 }
 
-// GET /api/demographics/forecast?horizon=5&scenario=baseline
+// GET /api/demographics/forecast?horizon=5&scenario=baseline&region=cowdray_park
 router.get('/forecast', async (req, res) => {
   try {
     const horizon = Math.min(15, Math.max(1, parseInt(req.query.horizon, 10) || 5));
     const scenarioKey = SCENARIO_MODIFIERS[req.query.scenario] ? req.query.scenario : 'baseline';
     const scenario = SCENARIO_MODIFIERS[scenarioKey];
+    const requestedRegionId = typeof req.query.region === 'string' ? req.query.region.trim() : '';
+    const selectedRegionDef =
+      ZIMSTAT_REGIONS.find((r) => r.id === requestedRegionId) ||
+      ZIMSTAT_REGIONS.find((r) => r.id === DEFAULT_REGION_ID);
     const currentYear = new Date().getFullYear();
     const targetYear = currentYear + horizon;
 
     const forceRefresh = req.query.refresh === 'true';
     const [{ worldBank, weather }, incidentsRes] = await Promise.all([
-      getCachedExternalData(forceRefresh),
+      getCachedExternalData(forceRefresh, selectedRegionDef),
       pool.query(`SELECT id, title, category, severity, status, location_name, affected_people, responders_count FROM incidents WHERE status != 'resolved'`),
     ]);
 
@@ -379,6 +404,9 @@ router.get('/forecast', async (req, res) => {
         id: reg.id,
         name: reg.name,
         is_metro_total: Boolean(reg.is_metro_total),
+        latitude: reg.latitude,
+        longitude: reg.longitude,
+        match_keys: reg.match_keys,
         census_2022: reg.census_2022,
         current_year: currentYear,
         current_population_est: baseCurrentPop,
@@ -397,23 +425,37 @@ router.get('/forecast', async (req, res) => {
       };
     });
 
-    // Bulawayo Metro timeline (2022 ZIMSTAT -> targetYear)
+    // Bulawayo Metro & Selected Region timelines (2022 ZIMSTAT -> targetYear)
+    const bulawayoDef = ZIMSTAT_REGIONS.find((r) => r.id === 'bulawayo_metro');
+    const cowdrayDef = ZIMSTAT_REGIONS.find((r) => r.id === 'cowdray_park');
     const bulawayoReg = regionalForecasts.find((r) => r.id === 'bulawayo_metro');
     const cowdrayReg = regionalForecasts.find((r) => r.id === 'cowdray_park');
+    const selectedReg = regionalForecasts.find((r) => r.id === selectedRegionDef.id);
     const bulawayoTimeline = [];
+    const selectedRegionTimeline = [];
     for (let y = 2022; y <= targetYear; y += 1) {
       const byoPop =
         y <= currentYear
-          ? projectPopulation(665952, 2022, y, 2.15)
+          ? projectPopulation(bulawayoDef.census_2022, 2022, y, bulawayoDef.annual_growth_pct)
           : projectPopulation(bulawayoReg.current_population_est, currentYear, y, bulawayoReg.effective_annual_growth_pct);
       const cowPop =
         y <= currentYear
-          ? projectPopulation(75070, 2022, y, 4.6)
+          ? projectPopulation(cowdrayDef.census_2022, 2022, y, cowdrayDef.annual_growth_pct)
           : projectPopulation(cowdrayReg.current_population_est, currentYear, y, cowdrayReg.effective_annual_growth_pct);
+      const selectedPop =
+        y <= currentYear
+          ? projectPopulation(selectedRegionDef.census_2022, 2022, y, selectedRegionDef.annual_growth_pct)
+          : projectPopulation(selectedReg.current_population_est, currentYear, y, selectedReg.effective_annual_growth_pct);
       bulawayoTimeline.push({
         year: y,
         bulawayo_metro: byoPop,
         cowdray_park: cowPop,
+        is_forecast: y > currentYear,
+      });
+      selectedRegionTimeline.push({
+        year: y,
+        bulawayo_metro: byoPop,
+        selected_region: selectedPop,
         is_forecast: y > currentYear,
       });
     }
@@ -423,6 +465,12 @@ router.get('/forecast', async (req, res) => {
       current_year: currentYear,
       target_year: targetYear,
       horizon_years: horizon,
+      selected_region: {
+        id: selectedRegionDef.id,
+        name: selectedRegionDef.name,
+        latitude: selectedRegionDef.latitude,
+        longitude: selectedRegionDef.longitude,
+      },
       scenario: {
         key: scenarioKey,
         ...scenario,
@@ -446,6 +494,7 @@ router.get('/forecast', async (req, res) => {
       weather_hazard: weather,
       national_timeline: nationalTimeline,
       bulawayo_timeline: bulawayoTimeline,
+      selected_region_timeline: selectedRegionTimeline,
       regions: regionalForecasts,
     });
   } catch (err) {
@@ -453,5 +502,13 @@ router.get('/forecast', async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 });
+
+router.ZIMSTAT_REGIONS = ZIMSTAT_REGIONS;
+router._resetCache = () => {
+  liveCache = {
+    worldBank: { fetchedAt: 0, data: null },
+    weatherByRegion: {},
+  };
+};
 
 module.exports = router;
