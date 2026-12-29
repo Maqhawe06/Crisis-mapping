@@ -1,13 +1,21 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FiGlobe, FiMessageCircle, FiSend, FiCheckCircle, FiArrowRight, FiAlertTriangle } from 'react-icons/fi';
+import {
+  FiMessageCircle,
+  FiSend,
+  FiCheckCircle,
+  FiAlertTriangle,
+  FiAlertCircle,
+  FiX,
+  FiRefreshCw,
+} from 'react-icons/fi';
 import { useLanguage, TRANSLATIONS } from '../context/LanguageContext';
 import { trackOutcome } from '../utils/analytics';
 import './LanguagePortal.css';
 
 function LanguagePortal({ onIncidentCreated }) {
   const navigate = useNavigate();
-  const { language, selectLanguage, isPortalOpen, completeGateAndEnter, t } = useLanguage();
+  const { language, selectLanguage, isPortalOpen, closePortal, t, formatText } = useLanguage();
 
   const [chatInput, setChatInput] = useState('');
   const [messages, setMessages] = useState([]);
@@ -16,6 +24,61 @@ function LanguagePortal({ onIncidentCreated }) {
   const [reporterName, setReporterName] = useState('');
   const [submittingDraft, setSubmittingDraft] = useState(false);
   const [submitSuccess, setSubmitSuccess] = useState(false);
+  const [submitError, setSubmitError] = useState('');
+
+  const drawerRef = useRef(null);
+  const closeBtnRef = useRef(null);
+  const previousFocusRef = useRef(null);
+  const chatEndRef = useRef(null);
+
+  const handleClose = useCallback(() => {
+    closePortal();
+  }, [closePortal]);
+
+  // Manage focus into the drawer on open and return focus to trigger on close
+  useEffect(() => {
+    if (!isPortalOpen) return;
+
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+
+    if (closeBtnRef.current) {
+      closeBtnRef.current.focus();
+    } else if (drawerRef.current) {
+      drawerRef.current.focus();
+    }
+
+    return () => {
+      const trigger = previousFocusRef.current;
+      previousFocusRef.current = null;
+      if (trigger && trigger.isConnected && typeof trigger.focus === 'function') {
+        trigger.focus();
+      }
+    };
+  }, [isPortalOpen]);
+
+  // Close drawer on Escape key
+  useEffect(() => {
+    if (!isPortalOpen) return;
+
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        handleClose();
+      }
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isPortalOpen, handleClose]);
+
+  useEffect(() => {
+    if (chatEndRef.current && typeof chatEndRef.current.scrollIntoView === 'function') {
+      chatEndRef.current.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [messages, activeDraft, submitError, submitSuccess]);
 
   if (!isPortalOpen) return null;
 
@@ -28,6 +91,7 @@ function LanguagePortal({ onIncidentCreated }) {
     if (textOverride === undefined) setChatInput('');
     setSending(true);
     setSubmitSuccess(false);
+    setSubmitError('');
 
     try {
       const response = await fetch('/api/ai/assistant', {
@@ -50,6 +114,7 @@ function LanguagePortal({ onIncidentCreated }) {
 
       if (data.draft_report) {
         setActiveDraft(data.draft_report);
+        setSubmitError('');
       }
 
       trackOutcome('ai_portal_chat', {
@@ -64,7 +129,7 @@ function LanguagePortal({ onIncidentCreated }) {
         ...prev,
         {
           role: 'assistant',
-          text: 'Connection issue reaching AI assistant — you can still enter the app and queue reports offline.',
+          text: t.portal.connectionError,
           engine: 'offline',
         },
       ]);
@@ -76,6 +141,8 @@ function LanguagePortal({ onIncidentCreated }) {
   const handleSubmitDraft = async () => {
     if (!activeDraft || submittingDraft) return;
     setSubmittingDraft(true);
+    setSubmitError('');
+
     try {
       const formData = new FormData();
       formData.append('title', activeDraft.title);
@@ -85,104 +152,120 @@ function LanguagePortal({ onIncidentCreated }) {
       formData.append('latitude', activeDraft.latitude);
       formData.append('longitude', activeDraft.longitude);
       formData.append('location_name', activeDraft.location_name);
-      formData.append('reported_by', reporterName.trim() || `AI Portal (${t.label})`);
+      formData.append('reported_by', reporterName.trim() || `${t.portal.drawerTitle} (${t.label})`);
       formData.append('reporter_type', 'individual');
       formData.append('affected_people', activeDraft.affected_people || 0);
       formData.append('affected_women', activeDraft.affected_women || 0);
       formData.append('affected_children', activeDraft.affected_children || 0);
       formData.append('affected_elderly', activeDraft.affected_elderly || 0);
       formData.append('affected_disabilities', activeDraft.affected_disabilities || 0);
-      formData.append('source_channel', 'whatsapp');
+      formData.append('source_channel', 'web_ai_portal');
 
       const res = await fetch('/api/incidents', {
         method: 'POST',
         body: formData,
       });
 
-      if (!res.ok) throw new Error('Submission failed');
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
 
       setSubmitSuccess(true);
       setActiveDraft(null);
+      setSubmitError('');
       if (onIncidentCreated) onIncidentCreated();
       setTimeout(() => {
-        completeGateAndEnter(language);
+        closePortal();
         navigate('/incidents');
       }, 900);
     } catch (err) {
       console.error('Error submitting portal draft:', err);
+      setSubmitError(t.portal.submitError);
     } finally {
       setSubmittingDraft(false);
     }
   };
 
+  const localizedCategory = activeDraft
+    ? (t.common.categories[activeDraft.category] || activeDraft.category).toUpperCase()
+    : '';
+  const localizedSeverity = activeDraft
+    ? t.common.severities[activeDraft.severity] || activeDraft.severity
+    : '';
+
   return (
-    <div className="ai-portal-backdrop" role="dialog" aria-modal="true" aria-labelledby="ai-portal-title">
-      <div className="ai-portal-card">
-        {/* Header */}
-        <div className="ai-portal-header">
-          <span className="ai-portal-badge">
-            <FiGlobe /> {t.portalBadge}
-          </span>
-          <h1 id="ai-portal-title">{t.portalWelcomeTitle}</h1>
-          <p>{t.portalWelcomeSub}</p>
-        </div>
-
-        {/* Language Selection Cards */}
-        <div className="lang-cards-grid" role="radiogroup" aria-label="Preferred language">
-          {Object.values(TRANSLATIONS).map((opt) => {
-            const selected = language === opt.code;
-            return (
-              <button
-                key={opt.code}
-                type="button"
-                role="radio"
-                aria-checked={selected}
-                onClick={() => selectLanguage(opt.code)}
-                className={`lang-choice-card ${selected ? 'selected' : ''}`}
-              >
-                <div className="lang-choice-top">
-                  <span className="lang-code-pill">{opt.shortLabel}</span>
-                  {selected && <FiCheckCircle className="lang-check-icon" />}
-                </div>
-                <strong>{opt.label}</strong>
-                <small>{opt.tagline}</small>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Primary CTA to enter the app in chosen language */}
-        <div className="portal-enter-row">
-          <button
-            type="button"
-            className="btn-enter-app"
-            onClick={() => completeGateAndEnter(language)}
-          >
-            {t.enterAppBtn} <FiArrowRight />
-          </button>
-        </div>
-
-        {/* Embedded AI Crisis Assistant inside the Portal */}
-        <div className="portal-ai-box">
-          <div className="portal-ai-header">
-            <h3><FiMessageCircle /> {t.askAiHeading}</h3>
-            <div className="portal-quick-chips">
-              <button
-                type="button"
-                className="portal-chip"
-                onClick={() => handleAskAi(t.quickAskStatus)}
-              >
-                {t.quickAskStatus}
-              </button>
-              <button
-                type="button"
-                className="portal-chip urgent"
-                onClick={() => handleAskAi(t.quickSampleReport)}
-              >
-                <FiAlertTriangle /> {t.label} SOS Demo
-              </button>
-            </div>
+    <div
+      className="ai-drawer-backdrop"
+      onClick={handleClose}
+      data-testid="ai-drawer-backdrop"
+    >
+      <aside
+        id="ai-assistant-drawer"
+        className="ai-drawer-panel"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="ai-drawer-title"
+        ref={drawerRef}
+        tabIndex={-1}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Drawer Header */}
+        <div className="ai-drawer-header">
+          <div className="ai-drawer-title-group">
+            <FiMessageCircle className="ai-drawer-icon" aria-hidden="true" />
+            <h2 id="ai-drawer-title">{t.portal.drawerTitle}</h2>
           </div>
+
+          <div className="ai-drawer-header-actions">
+            <div className="ai-drawer-lang-pills" role="group" aria-label={t.portal.languageLabel}>
+              {Object.values(TRANSLATIONS).map((opt) => (
+                <button
+                  key={opt.code}
+                  type="button"
+                  onClick={() => selectLanguage(opt.code)}
+                  className={`ai-lang-pill ${language === opt.code ? 'active' : ''}`}
+                  aria-pressed={language === opt.code}
+                >
+                  {opt.shortLabel}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              ref={closeBtnRef}
+              className="ai-drawer-close-btn"
+              aria-label={t.portal.closeDrawer}
+              onClick={handleClose}
+            >
+              <FiX aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+
+        {/* Scrollable Drawer Body */}
+        <div className="ai-drawer-body">
+          <div className="portal-quick-chips">
+            <button
+              type="button"
+              className="portal-chip"
+              onClick={() => handleAskAi(t.quickAskStatus)}
+            >
+              {t.quickAskStatus}
+            </button>
+            <button
+              type="button"
+              className="portal-chip urgent"
+              onClick={() => handleAskAi(t.quickSampleReport)}
+            >
+              <FiAlertTriangle aria-hidden="true" /> {t.portal.sosDemoLabel}
+            </button>
+          </div>
+
+          {messages.length === 0 && (
+            <div className="ai-drawer-welcome">
+              <p>{t.portal.welcomeHint}</p>
+            </div>
+          )}
 
           {messages.length > 0 && (
             <div className="portal-chat-log" aria-live="polite">
@@ -192,8 +275,8 @@ function LanguagePortal({ onIncidentCreated }) {
                   {m.role === 'assistant' && m.engine && (
                     <span className="portal-msg-meta">
                       {m.engine === 'openrouter_ai'
-                        ? `OpenRouter AI (${m.model || 'free'})`
-                        : 'Multilingual Crisis Engine'}
+                        ? formatText(t.portal.engineOpenRouter, { model: m.model || 'free' })
+                        : t.portal.engineLocal}
                     </span>
                   )}
                 </div>
@@ -205,18 +288,39 @@ function LanguagePortal({ onIncidentCreated }) {
             <div className="portal-draft-card">
               <div className="portal-draft-top">
                 <strong>{t.draftDetectedTitle}</strong>
-                <span className={`draft-sev sev-${activeDraft.severity}`}>{activeDraft.severity}</span>
+                <span className={`draft-sev sev-${activeDraft.severity}`}>{localizedSeverity}</span>
               </div>
               <p className="portal-draft-summary">
-                <strong>{activeDraft.category.toUpperCase()}</strong> • {activeDraft.location_name} • Affected: {activeDraft.affected_people}
-                {activeDraft.affected_children > 0 ? ` (Children: ${activeDraft.affected_children})` : ''}
+                <strong>{localizedCategory}</strong> • {activeDraft.location_name} • {t.portal.affectedLabel}: {activeDraft.affected_people}
+                {activeDraft.affected_children > 0
+                  ? ` (${t.portal.childrenLabel}: ${activeDraft.affected_children})`
+                  : ''}
               </p>
+
+              {submitError && (
+                <div className="portal-submit-error" role="alert">
+                  <div className="portal-submit-error-msg">
+                    <FiAlertCircle aria-hidden="true" />
+                    <span>{submitError}</span>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn-retry-draft"
+                    disabled={submittingDraft}
+                    onClick={handleSubmitDraft}
+                  >
+                    <FiRefreshCw aria-hidden="true" /> {t.portal.retrySubmitBtn}
+                  </button>
+                </div>
+              )}
+
               <div className="portal-draft-actions">
                 <input
                   type="text"
                   value={reporterName}
                   onChange={(e) => setReporterName(e.target.value)}
-                  placeholder="Your name / organization (optional)"
+                  placeholder={t.portal.reporterPlaceholder}
+                  aria-label={t.portal.reporterPlaceholder}
                   className="portal-reporter-input"
                 />
                 <button
@@ -232,11 +336,16 @@ function LanguagePortal({ onIncidentCreated }) {
           )}
 
           {submitSuccess && (
-            <div className="portal-submit-ok">
-              <FiCheckCircle /> {t.draftSubmittedMsg}
+            <div className="portal-submit-ok" role="status">
+              <FiCheckCircle aria-hidden="true" /> {t.draftSubmittedMsg}
             </div>
           )}
 
+          <div ref={chatEndRef} />
+        </div>
+
+        {/* Sticky Bottom Chat Input Bar */}
+        <div className="ai-drawer-footer">
           <form
             className="portal-chat-form"
             onSubmit={(e) => {
@@ -252,11 +361,11 @@ function LanguagePortal({ onIncidentCreated }) {
               aria-label={t.aiPlaceholder}
             />
             <button type="submit" disabled={sending || !chatInput.trim()}>
-              <FiSend /> {sending ? t.sendingBtn : t.sendBtn}
+              <FiSend aria-hidden="true" /> {sending ? t.sendingBtn : t.sendBtn}
             </button>
           </form>
         </div>
-      </div>
+      </aside>
     </div>
   );
 }

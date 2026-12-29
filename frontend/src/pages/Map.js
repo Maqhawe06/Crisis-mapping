@@ -2,6 +2,7 @@ import React, { useEffect, useState, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { MapContainer, TileLayer, Marker, Popup, Circle, useMapEvents, useMap } from 'react-leaflet';
 import L from 'leaflet';
+import { useLanguage } from '../context/LanguageContext';
 import './Map.css';
 
 // Fix for leaflet marker icons
@@ -47,7 +48,7 @@ const SEVERITY_RADIUS_M = {
   low: 400,
 };
 
-function LocationMarker({ onLocationSelect }) {
+function LocationMarker({ onLocationSelect, t }) {
   const [position, setPosition] = useState(null);
 
   useMapEvents({
@@ -63,9 +64,9 @@ function LocationMarker({ onLocationSelect }) {
     <Marker position={position}>
       <Popup>
         <div className="coordinate-popup">
-          <strong>Selected Location:</strong><br />
-          Latitude: {position.lat.toFixed(6)}<br />
-          Longitude: {position.lng.toFixed(6)}
+          <strong>{t.map.selectedLocation}</strong><br />
+          {t.map.latitude}: {position.lat.toFixed(6)}<br />
+          {t.map.longitude}: {position.lng.toFixed(6)}
         </div>
       </Popup>
     </Marker>
@@ -121,6 +122,7 @@ function FitBoundsHelper({ trigger, incidents }) {
 }
 
 function Map({ incidents: initialIncidents, onLocationSelect, showLocationSelector = false }) {
+  const { t, formatText } = useLanguage();
   const [currentCoords, setCurrentCoords] = useState(null);
   const [incidents, setIncidents] = useState(initialIncidents || []);
   const [lastUpdate, setLastUpdate] = useState(new Date());
@@ -199,22 +201,29 @@ function Map({ incidents: initialIncidents, onLocationSelect, showLocationSelect
   };
 
   const activeBasemap = BASEMAPS[basemap] || BASEMAPS.street;
+  const basemapLabels = {
+    street: t.map.basemapStreet,
+    dark: t.map.basemapDark,
+    satellite: t.map.basemapSatellite,
+  };
 
   return (
     <div className="map-wrapper">
       <div className="map-header">
         <div className="map-title-block">
-          <h1>Tactical Crisis Map</h1>
+          <h1>{t.map.title}</h1>
           <div className="map-status">
             <span className="incident-count">
-              {filteredIncidents.length} of {incidents.length} incidents
+              {formatText(t.map.incidentCount, { shown: filteredIncidents.length, total: incidents.length })}
             </span>
-            <span className="last-update">Updated {lastUpdate.toLocaleTimeString()}</span>
+            <span className="last-update">
+              {formatText(t.map.updatedAt, { time: lastUpdate.toLocaleTimeString() })}
+            </span>
           </div>
         </div>
 
         <div className="map-controls">
-          <div className="basemap-switcher" role="group" aria-label="Map style">
+          <div className="basemap-switcher" role="group" aria-label={t.map.mapStyleLabel}>
             {Object.entries(BASEMAPS).map(([key, cfg]) => (
               <button
                 key={key}
@@ -222,7 +231,7 @@ function Map({ incidents: initialIncidents, onLocationSelect, showLocationSelect
                 onClick={() => setBasemap(key)}
                 className={`control-btn ${basemap === key ? 'active' : ''}`}
               >
-                {cfg.label}
+                {basemapLabels[key] || cfg.label}
               </button>
             ))}
           </div>
@@ -231,25 +240,25 @@ function Map({ incidents: initialIncidents, onLocationSelect, showLocationSelect
             type="button"
             onClick={() => setShowImpactZones(!showImpactZones)}
             className={`control-btn ${showImpactZones ? 'active' : ''}`}
-            title="Toggle severity impact zones"
+            title={t.map.zonesTitle}
           >
-            Zones
+            {t.map.zonesBtn}
           </button>
           <button
             type="button"
             onClick={() => setShowHeatmap(!showHeatmap)}
             className={`control-btn ${showHeatmap ? 'active-heat' : ''}`}
-            title="Toggle heatmap overlay"
+            title={t.map.heatmapTitle}
           >
-            Heatmap
+            {t.map.heatmapBtn}
           </button>
           <button
             type="button"
-            onClick={() => setFitTrigger((t) => t + 1)}
+            onClick={() => setFitTrigger((prev) => prev + 1)}
             className="control-btn"
-            title="Fit map to visible incidents"
+            title={t.map.fitAllTitle}
           >
-            Fit All
+            {t.map.fitAllBtn}
           </button>
         </div>
       </div>
@@ -265,7 +274,7 @@ function Map({ incidents: initialIncidents, onLocationSelect, showLocationSelect
                 className={`sev-pill sev-${sev} ${severityFilter === sev ? 'selected' : ''}`}
               >
                 <span className="sev-dot" />
-                {sev === 'all' ? 'All' : sev.charAt(0).toUpperCase() + sev.slice(1)} ({severityCounts[sev]})
+                {sev === 'all' ? t.common.all : (t.common.severities[sev] || sev)} ({severityCounts[sev]})
               </button>
             ))}
           </div>
@@ -275,21 +284,21 @@ function Map({ incidents: initialIncidents, onLocationSelect, showLocationSelect
               value={categoryFilter}
               onChange={(e) => setCategoryFilter(e.target.value)}
               className="map-select"
-              aria-label="Filter by category"
+              aria-label={t.map.filterCategoryLabel}
             >
-              <option value="all">All Categories</option>
-              <option value="flood">Flood</option>
-              <option value="fire">Fire</option>
-              <option value="infrastructure">Infrastructure</option>
-              <option value="disease">Disease</option>
-              <option value="displacement">Displacement</option>
-              <option value="earthquake">Earthquake</option>
-              <option value="conflict">Conflict</option>
-              <option value="other">Other</option>
+              <option value="all">{t.common.allCategories}</option>
+              <option value="flood">{t.common.categories.flood}</option>
+              <option value="fire">{t.common.categories.fire}</option>
+              <option value="infrastructure">{t.common.categories.infrastructure}</option>
+              <option value="disease">{t.common.categories.disease}</option>
+              <option value="displacement">{t.common.categories.displacement}</option>
+              <option value="earthquake">{t.common.categories.earthquake}</option>
+              <option value="conflict">{t.common.categories.conflict}</option>
+              <option value="other">{t.common.categories.other}</option>
             </select>
 
             <div className="time-filter">
-              <label htmlFor="time-slider">From:</label>
+              <label htmlFor="time-slider">{t.map.fromLabel}</label>
               <input
                 id="time-slider"
                 type="date"
@@ -302,7 +311,7 @@ function Map({ incidents: initialIncidents, onLocationSelect, showLocationSelect
                   type="button"
                   onClick={() => setTimeFilter('')}
                   className="clear-filter"
-                  title="Clear time filter"
+                  title={t.map.clearTimeFilter}
                 >
                   ✕
                 </button>
@@ -316,11 +325,11 @@ function Map({ incidents: initialIncidents, onLocationSelect, showLocationSelect
         <div className="coordinate-display">
           {currentCoords ? (
             <div className="current-coords">
-              <strong>Selected Coordinates:</strong> Lat: {currentCoords.lat.toFixed(6)}, Lng: {currentCoords.lng.toFixed(6)}
+              <strong>{t.map.selectedCoordinates}</strong> {t.map.latitude}: {currentCoords.lat.toFixed(6)}, {t.map.longitude}: {currentCoords.lng.toFixed(6)}
             </div>
           ) : (
             <div className="coord-instruction">
-              Click on the map to select coordinates for incident reporting
+              {t.map.coordInstruction}
             </div>
           )}
         </div>
@@ -342,7 +351,7 @@ function Map({ incidents: initialIncidents, onLocationSelect, showLocationSelect
           <FitBoundsHelper trigger={fitTrigger} incidents={filteredIncidents} />
 
           {showLocationSelector && (
-            <LocationMarker onLocationSelect={handleLocationSelect} />
+            <LocationMarker onLocationSelect={handleLocationSelect} t={t} />
           )}
 
           {showImpactZones && filteredIncidents.map((incident) => {
@@ -389,24 +398,24 @@ function Map({ incidents: initialIncidents, onLocationSelect, showLocationSelect
                 <Popup>
                   <div className="popup-content">
                     <div className="popup-badges">
-                      <span className="popup-badge" style={{ background: color }}>{incident.severity}</span>
-                      <span className={`popup-badge status-${incident.status}`}>{incident.status}</span>
-                      <span className="popup-badge cat">{incident.category}</span>
+                      <span className="popup-badge" style={{ background: color }}>{t.common.severities[incident.severity] || incident.severity}</span>
+                      <span className={`popup-badge status-${incident.status}`}>{t.common.statuses[incident.status] || incident.status}</span>
+                      <span className="popup-badge cat">{t.common.categories[incident.category] || incident.category}</span>
                     </div>
                     <h3>{incident.title}</h3>
-                    <p><strong>Location:</strong> {incident.location_name}</p>
-                    <p><strong>Reported By:</strong> {incident.reported_by}{incident.reporter_organization ? ` (${incident.reporter_organization})` : ''}</p>
+                    <p><strong>{t.common.location}:</strong> {incident.location_name}</p>
+                    <p><strong>{t.common.reportedBy}:</strong> {incident.reported_by}{incident.reporter_organization ? ` (${incident.reporter_organization})` : ''}</p>
                     <div className="popup-metrics">
-                      <span><strong>Affected:</strong> {incident.affected_people || 0}</span>
-                      <span><strong>Responders:</strong> {incident.responders_count || 0}</span>
+                      <span><strong>{t.common.affected}:</strong> {incident.affected_people || 0}</span>
+                      <span><strong>{t.common.responders}:</strong> {incident.responders_count || 0}</span>
                     </div>
                     {incident.photo_url && (
                       <div className="incident-photo">
-                        <img src={incident.photo_url} alt="Incident" style={{ maxWidth: '220px', maxHeight: '140px', borderRadius: '4px' }} />
+                        <img src={incident.photo_url} alt={incident.title} style={{ maxWidth: '220px', maxHeight: '140px', borderRadius: '4px' }} />
                       </div>
                     )}
                     <Link to={`/incidents/${incident.id}`} className="popup-dossier-link">
-                      View Full Dossier & Dispatch →
+                      {t.map.popupDossierLink}
                     </Link>
                   </div>
                 </Popup>
@@ -417,11 +426,11 @@ function Map({ incidents: initialIncidents, onLocationSelect, showLocationSelect
 
         {!showLocationSelector && (
           <div className="map-legend">
-            <div className="legend-title">Severity</div>
-            <div className="legend-row"><span className="legend-dot" style={{ background: '#e74c3c' }} /> Critical (Pulsing)</div>
-            <div className="legend-row"><span className="legend-dot" style={{ background: '#f39c12' }} /> High</div>
-            <div className="legend-row"><span className="legend-dot" style={{ background: '#f1c40f' }} /> Medium</div>
-            <div className="legend-row"><span className="legend-dot" style={{ background: '#27ae60' }} /> Low</div>
+            <div className="legend-title">{t.map.legendTitle}</div>
+            <div className="legend-row"><span className="legend-dot" style={{ background: '#e74c3c' }} /> {t.map.legendCritical}</div>
+            <div className="legend-row"><span className="legend-dot" style={{ background: '#f39c12' }} /> {t.common.severities.high}</div>
+            <div className="legend-row"><span className="legend-dot" style={{ background: '#f1c40f' }} /> {t.common.severities.medium}</div>
+            <div className="legend-row"><span className="legend-dot" style={{ background: '#27ae60' }} /> {t.common.severities.low}</div>
           </div>
         )}
       </div>

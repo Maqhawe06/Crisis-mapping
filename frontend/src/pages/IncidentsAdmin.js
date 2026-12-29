@@ -1,8 +1,10 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { FiDownload, FiFileText, FiFilter, FiSearch, FiEdit, FiTrash2, FiEye } from 'react-icons/fi';
+import { useLanguage } from '../context/LanguageContext';
 import './IncidentsAdmin.css';
 
 function IncidentsAdmin() {
+  const { t } = useLanguage();
   const [incidents, setIncidents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -30,11 +32,11 @@ function IncidentsAdmin() {
       setIncidents(data);
     } catch (error) {
       console.error('Error fetching incidents:', error);
-      setError('Failed to load incidents');
+      setError(t.incidentsAdmin.loadError);
     } finally {
       setLoading(false);
     }
-  }, [filters]);
+  }, [filters, t.incidentsAdmin.loadError]);
 
   useEffect(() => {
     fetchIncidents();
@@ -68,11 +70,11 @@ function IncidentsAdmin() {
         document.body.removeChild(a);
         window.URL.revokeObjectURL(url);
       } else {
-        setError('Failed to export incidents');
+        setError(t.incidentsAdmin.exportError);
       }
     } catch (error) {
       console.error('Error exporting incidents:', error);
-      setError('Failed to export incidents');
+      setError(t.incidentsAdmin.exportError);
     }
   };
 
@@ -96,16 +98,16 @@ function IncidentsAdmin() {
         document.body.removeChild(a);
         window.URL.revokeObjectURL(url);
       } else {
-        setError('Failed to export incidents');
+        setError(t.incidentsAdmin.exportError);
       }
     } catch (error) {
       console.error('Error exporting incidents:', error);
-      setError('Failed to export incidents');
+      setError(t.incidentsAdmin.exportError);
     }
   };
 
   const handleDeleteIncident = async (id) => {
-    if (!window.confirm('Are you sure you want to delete this incident?')) {
+    if (!window.confirm(t.incidentsAdmin.deleteConfirm)) {
       return;
     }
 
@@ -117,11 +119,11 @@ function IncidentsAdmin() {
       if (response.ok) {
         setIncidents(incidents.filter(incident => incident.id !== id));
       } else {
-        setError('Failed to delete incident');
+        setError(t.incidentsAdmin.deleteError);
       }
     } catch (error) {
       console.error('Error deleting incident:', error);
-      setError('Failed to delete incident');
+      setError(t.incidentsAdmin.deleteError);
     }
   };
 
@@ -146,22 +148,22 @@ function IncidentsAdmin() {
   };
 
   if (loading) {
-    return <div className="incidents-admin"><div className="loading">Loading incidents...</div></div>;
+    return <div className="incidents-admin"><div className="loading">{t.incidentsAdmin.loading}</div></div>;
   }
 
   return (
     <div className="incidents-admin">
       <div className="admin-header">
-        <h1>Incidents Management</h1>
+        <h1>{t.incidentsAdmin.title}</h1>
         <div className="admin-actions">
           <button onClick={() => setShowFilters(!showFilters)} className="btn-filter">
-            <FiFilter /> Filters
+            <FiFilter /> {t.incidentsAdmin.filtersBtn}
           </button>
           <button onClick={handleExportExcel} className="btn-export">
-            <FiDownload /> Export Excel
+            <FiDownload /> {t.incidentsAdmin.exportExcel}
           </button>
           <button onClick={handleExportPDF} className="btn-export">
-            <FiFileText /> Export PDF
+            <FiFileText /> {t.incidentsAdmin.exportPdf}
           </button>
         </div>
       </div>
@@ -173,51 +175,51 @@ function IncidentsAdmin() {
         <div className="filters-panel">
           <div className="filters-grid">
             <div className="filter-group">
-              <label>Search</label>
+              <label>{t.incidentsAdmin.searchLabel}</label>
               <input
                 type="text"
                 name="search"
                 value={filters.search}
                 onChange={handleFilterChange}
-                placeholder="Search by title or location..."
+                placeholder={t.incidentsAdmin.searchPlaceholder}
               />
             </div>
             <div className="filter-group">
-              <label>Category</label>
+              <label>{t.common.category}</label>
               <select name="category" value={filters.category} onChange={handleFilterChange}>
-                <option value="">All Categories</option>
-                <option value="flood">Flood</option>
-                <option value="earthquake">Earthquake</option>
-                <option value="fire">Fire</option>
-                <option value="conflict">Conflict</option>
-                <option value="displacement">Displacement</option>
-                <option value="disease">Disease</option>
-                <option value="infrastructure">Infrastructure</option>
-                <option value="other">Other</option>
+                <option value="">{t.common.allCategories}</option>
+                <option value="flood">{t.common.categories.flood}</option>
+                <option value="earthquake">{t.common.categories.earthquake}</option>
+                <option value="fire">{t.common.categories.fire}</option>
+                <option value="conflict">{t.common.categories.conflict}</option>
+                <option value="displacement">{t.common.categories.displacement}</option>
+                <option value="disease">{t.common.categories.disease}</option>
+                <option value="infrastructure">{t.common.categories.infrastructure}</option>
+                <option value="other">{t.common.categories.other}</option>
               </select>
             </div>
             <div className="filter-group">
-              <label>Severity</label>
+              <label>{t.common.severity}</label>
               <select name="severity" value={filters.severity} onChange={handleFilterChange}>
-                <option value="">All Severities</option>
-                <option value="critical">Critical</option>
-                <option value="high">High</option>
-                <option value="medium">Medium</option>
-                <option value="low">Low</option>
+                <option value="">{t.common.allSeverities}</option>
+                <option value="critical">{t.common.severities.critical}</option>
+                <option value="high">{t.common.severities.high}</option>
+                <option value="medium">{t.common.severities.medium}</option>
+                <option value="low">{t.common.severities.low}</option>
               </select>
             </div>
             <div className="filter-group">
-              <label>Status</label>
+              <label>{t.common.status}</label>
               <select name="status" value={filters.status} onChange={handleFilterChange}>
-                <option value="">All Statuses</option>
-                <option value="reported">Reported</option>
-                <option value="verified">Verified</option>
-                <option value="responding">Responding</option>
-                <option value="resolved">Resolved</option>
+                <option value="">{t.common.allStatuses}</option>
+                <option value="reported">{t.common.statuses.reported}</option>
+                <option value="verified">{t.common.statuses.verified}</option>
+                <option value="responding">{t.common.statuses.responding}</option>
+                <option value="resolved">{t.common.statuses.resolved}</option>
               </select>
             </div>
             <div className="filter-group">
-              <label>Start Date</label>
+              <label>{t.incidentsAdmin.startDate}</label>
               <input
                 type="date"
                 name="startDate"
@@ -226,7 +228,7 @@ function IncidentsAdmin() {
               />
             </div>
             <div className="filter-group">
-              <label>End Date</label>
+              <label>{t.incidentsAdmin.endDate}</label>
               <input
                 type="date"
                 name="endDate"
@@ -241,23 +243,23 @@ function IncidentsAdmin() {
       {/* Statistics */}
       <div className="incidents-stats">
         <div className="stat-card">
-          <h3>Total Incidents</h3>
+          <h3>{t.incidentsAdmin.totalIncidents}</h3>
           <span className="stat-number">{incidents.length}</span>
         </div>
         <div className="stat-card">
-          <h3>Critical</h3>
+          <h3>{t.incidentsAdmin.critical}</h3>
           <span className="stat-number critical">
             {incidents.filter(i => i.severity === 'critical').length}
           </span>
         </div>
         <div className="stat-card">
-          <h3>Active</h3>
+          <h3>{t.incidentsAdmin.active}</h3>
           <span className="stat-number active">
             {incidents.filter(i => i.status !== 'resolved').length}
           </span>
         </div>
         <div className="stat-card">
-          <h3>Resolved</h3>
+          <h3>{t.incidentsAdmin.resolved}</h3>
           <span className="stat-number resolved">
             {incidents.filter(i => i.status === 'resolved').length}
           </span>
@@ -269,14 +271,14 @@ function IncidentsAdmin() {
         <table className="incidents-table">
           <thead>
             <tr>
-              <th>Title</th>
-              <th>Category</th>
-              <th>Severity</th>
-              <th>Status</th>
-              <th>Location</th>
-              <th>Reported By</th>
-              <th>Created</th>
-              <th>Actions</th>
+              <th>{t.common.title}</th>
+              <th>{t.common.category}</th>
+              <th>{t.common.severity}</th>
+              <th>{t.common.status}</th>
+              <th>{t.common.location}</th>
+              <th>{t.common.reportedBy}</th>
+              <th>{t.incidentsAdmin.colCreated}</th>
+              <th>{t.common.actions}</th>
             </tr>
           </thead>
           <tbody>
@@ -288,13 +290,13 @@ function IncidentsAdmin() {
                     {incident.photo_url && <span className="photo-indicator">📷</span>}
                   </div>
                 </td>
-                <td>{incident.category}</td>
+                <td>{t.common.categories[incident.category] || incident.category}</td>
                 <td>
                   <span
                     className="severity-badge"
                     style={{ backgroundColor: getSeverityColor(incident.severity) }}
                   >
-                    {incident.severity}
+                    {t.common.severities[incident.severity] || incident.severity}
                   </span>
                 </td>
                 <td>
@@ -302,7 +304,7 @@ function IncidentsAdmin() {
                     className="status-badge"
                     style={{ backgroundColor: getStatusColor(incident.status) }}
                   >
-                    {incident.status}
+                    {t.common.statuses[incident.status] || incident.status}
                   </span>
                 </td>
                 <td>{incident.location_name}</td>
@@ -310,15 +312,15 @@ function IncidentsAdmin() {
                 <td>{new Date(incident.created_at).toLocaleDateString()}</td>
                 <td>
                   <div className="action-buttons">
-                    <button className="btn-action" title="View Details">
+                    <button className="btn-action" title={t.incidentsAdmin.viewDetails}>
                       <FiEye />
                     </button>
-                    <button className="btn-action" title="Edit">
+                    <button className="btn-action" title={t.common.edit}>
                       <FiEdit />
                     </button>
                     <button
                       className="btn-action delete"
-                      title="Delete"
+                      title={t.common.delete}
                       onClick={() => handleDeleteIncident(incident.id)}
                     >
                       <FiTrash2 />
@@ -333,7 +335,7 @@ function IncidentsAdmin() {
         {incidents.length === 0 && (
           <div className="no-incidents">
             <FiSearch />
-            <p>No incidents found matching your criteria</p>
+            <p>{t.incidentsAdmin.empty}</p>
           </div>
         )}
       </div>

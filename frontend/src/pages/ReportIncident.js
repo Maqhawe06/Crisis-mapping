@@ -6,6 +6,7 @@ import Map from './Map';
 import { reverseGeocode, formatAddress } from '../utils/geocoding';
 import { getOfflineQueue, enqueueOfflineReport, syncOfflineQueue } from '../utils/offlineQueue';
 import { trackOutcome } from '../utils/analytics';
+import { useLanguage } from '../context/LanguageContext';
 
 const SAMPLE_MESSAGES = {
   en: 'URGENT: Flash flood near Tsholotsho bridge, 65 families stranded including 48 children, 35 women and 11 elderly. Need rescue boats and blankets immediately.',
@@ -15,6 +16,7 @@ const SAMPLE_MESSAGES = {
 
 function ReportIncident({ onIncidentCreated }) {
   const navigate = useNavigate();
+  const { t, formatText } = useLanguage();
   const [formData, setFormData] = useState({
     title: '',
     description: '',
@@ -137,7 +139,7 @@ function ReportIncident({ onIncidentCreated }) {
       });
     } catch (error) {
       console.error('Parse error:', error);
-      setParseNotice('Could not reach parser API — you can still fill the form offline.');
+      setParseNotice(t.reportIncident.parseError);
     } finally {
       setParsing(false);
     }
@@ -203,7 +205,7 @@ function ReportIncident({ onIncidentCreated }) {
       setQueuedReports(getOfflineQueue());
       trackOutcome('offline_queued', { durationMs: Date.now() - startedAt, metadata: { category: formData.category } });
       setLoading(false);
-      setParseNotice('Saved to Offline Queue! It will auto-sync as soon as connectivity is restored.');
+      setParseNotice(t.reportIncident.offlineSavedNotice);
       return;
     }
 
@@ -235,7 +237,7 @@ function ReportIncident({ onIncidentCreated }) {
       console.error('Network error — queuing offline:', error);
       enqueueOfflineReport(formData);
       setQueuedReports(getOfflineQueue());
-      setParseNotice('Network unreachable — report safely queued offline and will sync automatically.');
+      setParseNotice(t.reportIncident.offlineFallbackNotice);
     } finally {
       setLoading(false);
     }
@@ -244,11 +246,11 @@ function ReportIncident({ onIncidentCreated }) {
   return (
     <div className="report-incident">
       <div className="report-top-row">
-        <h1>Report New Crisis Incident</h1>
+        <h1>{t.reportIncident.title}</h1>
         <div className="connectivity-controls">
           <span className={`conn-badge ${effectivelyOffline ? 'offline' : 'online'}`}>
             {effectivelyOffline ? <FiWifiOff /> : <FiWifi />}
-            {effectivelyOffline ? 'Offline Queue Mode' : 'Online — Live Sync'}
+            {effectivelyOffline ? t.reportIncident.offlineMode : t.reportIncident.onlineMode}
           </span>
           <label className="offline-sim-toggle">
             <input
@@ -256,7 +258,7 @@ function ReportIncident({ onIncidentCreated }) {
               checked={simulateOffline}
               onChange={(e) => setSimulateOffline(e.target.checked)}
             />
-            Simulate Offline
+            {t.reportIncident.simulateOffline}
           </label>
         </div>
       </div>
@@ -265,8 +267,12 @@ function ReportIncident({ onIncidentCreated }) {
       {queuedReports.length > 0 && (
         <div className="offline-queue-banner">
           <div>
-            <strong>{queuedReports.length} Report{queuedReports.length > 1 ? 's' : ''} Queued Offline</strong>
-            <span className="queue-sub"> Stored locally on this device until network is restored.</span>
+            <strong>
+              {queuedReports.length === 1
+                ? t.reportIncident.queuedBannerSingle
+                : formatText(t.reportIncident.queuedBannerPlural, { count: queuedReports.length })}
+            </strong>
+            <span className="queue-sub"> {t.reportIncident.queuedSub}</span>
           </div>
           <button
             type="button"
@@ -274,7 +280,7 @@ function ReportIncident({ onIncidentCreated }) {
             disabled={effectivelyOffline || syncing}
             onClick={handleSyncNow}
           >
-            <FiRefreshCw /> {syncing ? 'Syncing...' : 'Sync Queue Now'}
+            <FiRefreshCw /> {syncing ? t.reportIncident.syncingBtn : t.reportIncident.syncNowBtn}
           </button>
         </div>
       )}
@@ -283,18 +289,18 @@ function ReportIncident({ onIncidentCreated }) {
       <div className="whatsapp-ingest-card">
         <div className="ingest-header">
           <div>
-            <h3><FiMessageSquare /> AI Multilingual WhatsApp / SMS Quick-Ingest ("Paste-to-Pin")</h3>
-            <p>Paste a field alert in <strong>English, IsiNdebele, or ChiShona</strong> — powered by OpenRouter AI with automatic offline fallback.</p>
+            <h3><FiMessageSquare /> {t.reportIncident.ingestTitle}</h3>
+            <p>{t.reportIncident.ingestSub}</p>
           </div>
           <div className="sample-wa-group">
             <button type="button" className="btn-sample-wa" onClick={() => setRawMessage(SAMPLE_MESSAGES.en)}>
-              Sample (English)
+              {t.reportIncident.sampleEn}
             </button>
             <button type="button" className="btn-sample-wa" onClick={() => setRawMessage(SAMPLE_MESSAGES.nd)}>
-              Sample (IsiNdebele)
+              {t.reportIncident.sampleNd}
             </button>
             <button type="button" className="btn-sample-wa" onClick={() => setRawMessage(SAMPLE_MESSAGES.sn)}>
-              Sample (ChiShona)
+              {t.reportIncident.sampleSn}
             </button>
           </div>
         </div>
@@ -303,7 +309,7 @@ function ReportIncident({ onIncidentCreated }) {
             rows="2"
             value={rawMessage}
             onChange={(e) => setRawMessage(e.target.value)}
-            placeholder="Paste field alert in English, IsiNdebele, or ChiShona (e.g., PHUTHUMA: Impophoma zamanzi eKhami River...)"
+            placeholder={t.reportIncident.ingestPlaceholder}
           />
           <button
             type="button"
@@ -311,7 +317,7 @@ function ReportIncident({ onIncidentCreated }) {
             disabled={parsing || !rawMessage.trim()}
             onClick={handleParseWhatsApp}
           >
-            {parsing ? 'Parsing...' : 'Parse & Auto-Fill Form'}
+            {parsing ? t.reportIncident.parsingBtn : t.reportIncident.parseBtn}
           </button>
         </div>
         {parseNotice && (
@@ -323,8 +329,8 @@ function ReportIncident({ onIncidentCreated }) {
                   <span className="parse-pill lang">{parseMeta.language}</span>
                   <span className={`parse-pill ${parseMeta.engine === 'openrouter_ai' ? 'ai' : 'fallback'}`}>
                     {parseMeta.engine === 'openrouter_ai'
-                      ? `OpenRouter AI (${parseMeta.model || 'free'})`
-                      : 'Offline Multilingual Engine'}
+                      ? formatText(t.portal.engineOpenRouter, { model: parseMeta.model || 'free' })
+                      : t.reportIncident.offlineEngine}
                   </span>
                 </div>
               )}
@@ -335,71 +341,71 @@ function ReportIncident({ onIncidentCreated }) {
 
       <form onSubmit={handleSubmit} className="report-form">
         <div className="form-group">
-          <label>Incident Title *</label>
+          <label>{t.reportIncident.titleLabel}</label>
           <input
             type="text"
             name="title"
             value={formData.title}
             onChange={handleChange}
-            placeholder="Brief description of the incident"
+            placeholder={t.reportIncident.titlePlaceholder}
             required
           />
         </div>
 
         <div className="form-row">
           <div className="form-group">
-            <label>Category *</label>
+            <label>{t.reportIncident.categoryLabel}</label>
             <select name="category" value={formData.category} onChange={handleChange} required>
-              <option value="flood">Flood</option>
-              <option value="earthquake">Earthquake</option>
-              <option value="fire">Fire</option>
-              <option value="conflict">Conflict</option>
-              <option value="displacement">Displacement</option>
-              <option value="disease">Disease</option>
-              <option value="infrastructure">Infrastructure</option>
-              <option value="other">Other</option>
+              <option value="flood">{t.common.categories.flood}</option>
+              <option value="earthquake">{t.common.categories.earthquake}</option>
+              <option value="fire">{t.common.categories.fire}</option>
+              <option value="conflict">{t.common.categories.conflict}</option>
+              <option value="displacement">{t.common.categories.displacement}</option>
+              <option value="disease">{t.common.categories.disease}</option>
+              <option value="infrastructure">{t.common.categories.infrastructure}</option>
+              <option value="other">{t.common.categories.other}</option>
             </select>
           </div>
 
           <div className="form-group">
-            <label>Severity *</label>
+            <label>{t.reportIncident.severityLabel}</label>
             <select name="severity" value={formData.severity} onChange={handleChange} required>
-              <option value="low">Low</option>
-              <option value="medium">Medium</option>
-              <option value="high">High</option>
-              <option value="critical">Critical</option>
+              <option value="low">{t.common.severities.low}</option>
+              <option value="medium">{t.common.severities.medium}</option>
+              <option value="high">{t.common.severities.high}</option>
+              <option value="critical">{t.common.severities.critical}</option>
             </select>
           </div>
         </div>
 
         <div className="form-group">
-          <label>Description</label>
+          <label>{t.reportIncident.descriptionLabel}</label>
           <textarea
             name="description"
             value={formData.description}
             onChange={handleChange}
-            placeholder="Provide detailed information about the incident"
+            placeholder={t.reportIncident.descriptionPlaceholder}
             rows="4"
           />
         </div>
 
         <div className="form-group">
-          <label>Location Name *</label>
+          <label>{t.reportIncident.locationNameLabel}</label>
           <input
             type="text"
             name="location_name"
             value={formData.location_name}
             onChange={handleChange}
-            placeholder="e.g., Cowdray Park, Bulawayo"
+            placeholder={t.reportIncident.locationNamePlaceholder}
             required
           />
         </div>
 
         <div className="location-section">
-          <h3><FiMapPin /> Location Coordinates</h3>
+          <h3><FiMapPin /> {t.reportIncident.coordsHeading}</h3>
           <div className="form-row">
             <div className="form-group">
-              <label>Latitude *</label>
+              <label>{t.reportIncident.latitudeLabel}</label>
               <input
                 type="number"
                 name="latitude"
@@ -410,7 +416,7 @@ function ReportIncident({ onIncidentCreated }) {
               />
             </div>
             <div className="form-group">
-              <label>Longitude *</label>
+              <label>{t.reportIncident.longitudeLabel}</label>
               <input
                 type="number"
                 name="longitude"
@@ -423,10 +429,10 @@ function ReportIncident({ onIncidentCreated }) {
           </div>
           <div className="location-buttons">
             <button type="button" className="btn-secondary" onClick={handleGetLocation}>
-              Get Current Location
+              {t.reportIncident.getLocationBtn}
             </button>
             <button type="button" className="btn-secondary" onClick={() => setShowMap(!showMap)}>
-              {showMap ? 'Hide Map' : 'Select on Map'}
+              {showMap ? t.reportIncident.hideMapBtn : t.reportIncident.selectOnMapBtn}
             </button>
           </div>
 
@@ -438,7 +444,7 @@ function ReportIncident({ onIncidentCreated }) {
                 showLocationSelector={true}
               />
               <div className="map-instructions">
-                Click on the map to select the exact location of the incident
+                {t.reportIncident.mapInstructions}
               </div>
             </div>
           )}
@@ -446,10 +452,10 @@ function ReportIncident({ onIncidentCreated }) {
 
         {/* SADD Humanitarian Impact Section */}
         <div className="sadd-section">
-          <h3><FiUsers /> Affected Population & SADD Breakdown (UN / Donor Standard)</h3>
+          <h3><FiUsers /> {t.reportIncident.saddHeading}</h3>
           <div className="form-row">
             <div className="form-group">
-              <label>Total Affected</label>
+              <label>{t.reportIncident.totalAffected}</label>
               <input
                 type="number"
                 min="0"
@@ -459,7 +465,7 @@ function ReportIncident({ onIncidentCreated }) {
               />
             </div>
             <div className="form-group">
-              <label>Women</label>
+              <label>{t.reportIncident.women}</label>
               <input
                 type="number"
                 min="0"
@@ -469,7 +475,7 @@ function ReportIncident({ onIncidentCreated }) {
               />
             </div>
             <div className="form-group">
-              <label>Children (&lt;18)</label>
+              <label>{t.reportIncident.children}</label>
               <input
                 type="number"
                 min="0"
@@ -479,7 +485,7 @@ function ReportIncident({ onIncidentCreated }) {
               />
             </div>
             <div className="form-group">
-              <label>Elderly (60+)</label>
+              <label>{t.reportIncident.elderly}</label>
               <input
                 type="number"
                 min="0"
@@ -489,7 +495,7 @@ function ReportIncident({ onIncidentCreated }) {
               />
             </div>
             <div className="form-group">
-              <label>Persons w/ Disabilities</label>
+              <label>{t.reportIncident.disabilities}</label>
               <input
                 type="number"
                 min="0"
@@ -500,53 +506,53 @@ function ReportIncident({ onIncidentCreated }) {
             </div>
           </div>
           <div className="form-group" style={{ marginTop: '12px' }}>
-            <label>Estimated Damage</label>
+            <label>{t.reportIncident.estimatedDamage}</label>
             <input
               type="text"
               name="estimated_damage"
               value={formData.estimated_damage}
               onChange={handleChange}
-              placeholder="e.g., $45,000 — Moderate structural damage"
+              placeholder={t.reportIncident.estimatedDamagePlaceholder}
             />
           </div>
         </div>
 
         <div className="reporter-section">
-          <h3><FiUser /> Reporter Information</h3>
+          <h3><FiUser /> {t.reportIncident.reporterHeading}</h3>
 
           <div className="form-group">
-            <label>Reporter Type *</label>
+            <label>{t.reportIncident.reporterTypeLabel}</label>
             <select name="reporter_type" value={formData.reporter_type} onChange={handleChange} required>
-              <option value="individual">Individual Citizen</option>
-              <option value="organization">Organization/NGO</option>
-              <option value="emergency">Emergency Services</option>
-              <option value="government">Government Official</option>
-              <option value="media">Media</option>
-              <option value="other">Other</option>
+              <option value="individual">{t.reportIncident.reporterTypes.individual}</option>
+              <option value="organization">{t.reportIncident.reporterTypes.organization}</option>
+              <option value="emergency">{t.reportIncident.reporterTypes.emergency}</option>
+              <option value="government">{t.reportIncident.reporterTypes.government}</option>
+              <option value="media">{t.reportIncident.reporterTypes.media}</option>
+              <option value="other">{t.reportIncident.reporterTypes.other}</option>
             </select>
           </div>
 
           <div className="form-row">
             <div className="form-group">
-              <label>Reported By *</label>
+              <label>{t.reportIncident.reportedByLabel}</label>
               <input
                 type="text"
                 name="reported_by"
                 value={formData.reported_by}
                 onChange={handleChange}
-                placeholder="Your full name"
+                placeholder={t.reportIncident.reportedByPlaceholder}
                 required
               />
             </div>
             {(formData.reporter_type === 'organization' || formData.reporter_type === 'emergency' || formData.reporter_type === 'government') && (
               <div className="form-group">
-                <label>Organization</label>
+                <label>{t.reportIncident.organizationLabel}</label>
                 <input
                   type="text"
                   name="reporter_organization"
                   value={formData.reporter_organization}
                   onChange={handleChange}
-                  placeholder="Organization name"
+                  placeholder={t.reportIncident.organizationPlaceholder}
                 />
               </div>
             )}
@@ -554,7 +560,7 @@ function ReportIncident({ onIncidentCreated }) {
 
           <div className="form-row">
             <div className="form-group">
-              <label><FiPhone /> Contact Number</label>
+              <label><FiPhone /> {t.reportIncident.contactNumberLabel}</label>
               <input
                 type="tel"
                 name="reporter_contact"
@@ -564,33 +570,33 @@ function ReportIncident({ onIncidentCreated }) {
               />
             </div>
             <div className="form-group">
-              <label><FiMail /> Email</label>
+              <label><FiMail /> {t.reportIncident.emailLabel}</label>
               <input
                 type="email"
                 name="reporter_email"
                 value={formData.reporter_email}
                 onChange={handleChange}
-                placeholder="your.email@example.com"
+                placeholder={t.contactModal.emailPlaceholder}
               />
             </div>
           </div>
         </div>
 
         <div className="form-group">
-          <label>Photo (Optional)</label>
+          <label>{t.reportIncident.photoLabel}</label>
           <input type="file" onChange={handleFileChange} accept="image/*" />
         </div>
 
         <div className="form-actions">
           <button type="submit" className="btn-primary" disabled={loading}>
             {loading
-              ? 'Submitting...'
+              ? t.reportIncident.submittingBtn
               : effectivelyOffline
-                ? 'Save to Offline Queue'
-                : 'Submit Report'}
+                ? t.reportIncident.saveOfflineBtn
+                : t.reportIncident.submitBtn}
           </button>
           <button type="button" className="btn-secondary" onClick={() => navigate('/incidents')}>
-            Cancel
+            {t.common.cancel}
           </button>
         </div>
       </form>

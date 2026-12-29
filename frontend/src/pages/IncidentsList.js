@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useLanguage } from '../context/LanguageContext';
 import './IncidentsList.css';
 import { FiEdit2, FiTrash2, FiEye } from 'react-icons/fi';
 
 function IncidentsList({ incidents, onRefresh }) {
   const navigate = useNavigate();
+  const { t } = useLanguage();
   const [filters, setFilters] = useState({ category: '', severity: '', status: '' });
   const [searchTerm, setSearchTerm] = useState('');
 
@@ -29,7 +31,7 @@ function IncidentsList({ incidents, onRefresh }) {
   };
 
   const handleDelete = async (id) => {
-    if (window.confirm('Are you sure you want to delete this incident?')) {
+    if (window.confirm(t.incidentsList.deleteConfirm)) {
       try {
         await fetch(`/api/incidents/${id}`, { method: 'DELETE' });
         onRefresh();
@@ -52,43 +54,43 @@ function IncidentsList({ incidents, onRefresh }) {
   return (
     <div className="incidents-list">
       <div className="header">
-        <h1>Crisis Incidents</h1>
-        <button className="btn-primary" onClick={() => navigate('/report')}>+ Report New</button>
+        <h1>{t.incidentsList.title}</h1>
+        <button className="btn-primary" onClick={() => navigate('/report')}>{t.incidentsList.reportNewBtn}</button>
       </div>
 
       {/* Filters */}
       <div className="filters">
         <input
           type="text"
-          placeholder="Search by title or location..."
+          placeholder={t.incidentsList.searchPlaceholder}
           value={searchTerm}
           onChange={(e) => setSearchTerm(e.target.value)}
           className="search-input"
         />
         <select value={filters.category} onChange={(e) => setFilters({ ...filters, category: e.target.value })}>
-          <option value="">All Categories</option>
-          <option value="flood">Flood</option>
-          <option value="earthquake">Earthquake</option>
-          <option value="fire">Fire</option>
-          <option value="conflict">Conflict</option>
-          <option value="displacement">Displacement</option>
-          <option value="disease">Disease</option>
-          <option value="infrastructure">Infrastructure</option>
-          <option value="other">Other</option>
+          <option value="">{t.common.allCategories}</option>
+          <option value="flood">{t.common.categories.flood}</option>
+          <option value="earthquake">{t.common.categories.earthquake}</option>
+          <option value="fire">{t.common.categories.fire}</option>
+          <option value="conflict">{t.common.categories.conflict}</option>
+          <option value="displacement">{t.common.categories.displacement}</option>
+          <option value="disease">{t.common.categories.disease}</option>
+          <option value="infrastructure">{t.common.categories.infrastructure}</option>
+          <option value="other">{t.common.categories.other}</option>
         </select>
         <select value={filters.severity} onChange={(e) => setFilters({ ...filters, severity: e.target.value })}>
-          <option value="">All Severity Levels</option>
-          <option value="low">Low</option>
-          <option value="medium">Medium</option>
-          <option value="high">High</option>
-          <option value="critical">Critical</option>
+          <option value="">{t.common.allSeverities}</option>
+          <option value="low">{t.common.severities.low}</option>
+          <option value="medium">{t.common.severities.medium}</option>
+          <option value="high">{t.common.severities.high}</option>
+          <option value="critical">{t.common.severities.critical}</option>
         </select>
         <select value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value })}>
-          <option value="">All Status</option>
-          <option value="reported">Reported</option>
-          <option value="verified">Verified</option>
-          <option value="responding">Responding</option>
-          <option value="resolved">Resolved</option>
+          <option value="">{t.common.allStatuses}</option>
+          <option value="reported">{t.common.statuses.reported}</option>
+          <option value="verified">{t.common.statuses.verified}</option>
+          <option value="responding">{t.common.statuses.responding}</option>
+          <option value="resolved">{t.common.statuses.resolved}</option>
         </select>
       </div>
 
@@ -97,14 +99,14 @@ function IncidentsList({ incidents, onRefresh }) {
         <table className="incidents-table">
           <thead>
             <tr>
-              <th>Title</th>
-              <th>Location</th>
-              <th>Category</th>
-              <th>Severity</th>
-              <th>Status</th>
-              <th>Reported By</th>
-              <th>Date</th>
-              <th>Actions</th>
+              <th>{t.common.title}</th>
+              <th>{t.common.location}</th>
+              <th>{t.common.category}</th>
+              <th>{t.common.severity}</th>
+              <th>{t.common.status}</th>
+              <th>{t.common.reportedBy}</th>
+              <th>{t.common.date}</th>
+              <th>{t.common.actions}</th>
             </tr>
           </thead>
           <tbody>
@@ -112,23 +114,23 @@ function IncidentsList({ incidents, onRefresh }) {
               <tr key={incident.id} className={`severity-${incident.severity}`}>
                 <td className="title">{incident.title}</td>
                 <td>{incident.location_name}</td>
-                <td><span className="badge category">{incident.category}</span></td>
+                <td><span className="badge category">{t.common.categories[incident.category] || incident.category}</span></td>
                 <td>
                   <span className="badge severity" style={{ background: getSeverityColor(incident.severity) }}>
-                    {incident.severity}
+                    {t.common.severities[incident.severity] || incident.severity}
                   </span>
                 </td>
-                <td><span className={`badge status status-${getStatusBadge(incident.status)}`}>{incident.status}</span></td>
+                <td><span className={`badge status status-${getStatusBadge(incident.status)}`}>{t.common.statuses[incident.status] || incident.status}</span></td>
                 <td>{incident.reported_by}</td>
                 <td>{new Date(incident.created_at).toLocaleDateString()}</td>
                 <td className="actions">
-                  <button onClick={() => navigate(`/incidents/${incident.id}`)} className="btn-icon" title="View">
+                  <button onClick={() => navigate(`/incidents/${incident.id}`)} className="btn-icon" title={t.common.view}>
                     <FiEye />
                   </button>
-                  <button onClick={() => navigate(`/incidents/${incident.id}`)} className="btn-icon" title="Edit">
+                  <button onClick={() => navigate(`/incidents/${incident.id}`)} className="btn-icon" title={t.common.edit}>
                     <FiEdit2 />
                   </button>
-                  <button onClick={() => handleDelete(incident.id)} className="btn-icon delete" title="Delete">
+                  <button onClick={() => handleDelete(incident.id)} className="btn-icon delete" title={t.common.delete}>
                     <FiTrash2 />
                   </button>
                 </td>
@@ -140,7 +142,7 @@ function IncidentsList({ incidents, onRefresh }) {
 
       {filteredIncidents.length === 0 && (
         <div className="no-results">
-          <p>No incidents found matching your criteria</p>
+          <p>{t.incidentsList.noResults}</p>
         </div>
       )}
     </div>
