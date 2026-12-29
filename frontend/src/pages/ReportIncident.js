@@ -11,25 +11,20 @@ import {
   FiWifi,
   FiRefreshCw,
   FiUsers,
-  FiAlertCircle,
   FiSave,
   FiTrash2,
 } from 'react-icons/fi';
 import Map from './Map';
 import { reverseGeocode, formatAddress } from '../utils/geocoding';
-import { getOfflineQueue, enqueueOfflineReport, syncOfflineQueue } from '../utils/offlineQueue';
+import {
+  getOfflineQueue,
+  enqueueOfflineReport,
+  removeOfflineReport,
+  syncOfflineQueue,
+  parseApiErrorResponse,
+  isClientErrorStatus,
+} from '../utils/offlineQueue';
 import { trackOutcome } from '../utils/analytics';
-
-const SAMPLE_MESSAGES = {
-  en: 'URGENT: Flash flood near Tsholotsho bridge, 65 families stranded including 48 children, 35 women and 11 elderly. Need rescue boats and blankets immediately.',
-  nd: 'PHUTHUMA: Impophoma zamanzi eKhami River zivale ibholoho! Imuli ezingu-50 zivalelwe phakathi kwazo kulabantwana abangu-32 labogogo abangu-9. Sidinga izikepe lezingubo masinyane!',
-  sn: 'CHIMBI CHIMBI: Mvura yakawanda yaputsa pombi huru kuCowdray Park pedyo nechikoro. Vanhu vanosvika 400 kusanganisira madzimai 120 nevana 85 havana mvura yakachena, kune njodzi yekolera!',
-};
-
-const DRAFT_STORAGE_KEY = 'crisis_mapping_report_draft_v1';
-const ALLOWED_CATEGORIES = ['flood', 'earthquake', 'fire', 'conflict', 'displacement', 'disease', 'infrastructure', 'other'];
-const ALLOWED_SEVERITIES = ['low', 'medium', 'high', 'critical'];
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const INITIAL_FORM_DATA = {
   title: '',
@@ -52,6 +47,17 @@ const INITIAL_FORM_DATA = {
   estimated_damage: '',
   source_channel: 'web',
 };
+
+const SAMPLE_MESSAGES = {
+  en: 'URGENT: Flash flood near Tsholotsho bridge, 65 families stranded including 48 children, 35 women and 11 elderly. Need rescue boats and blankets immediately.',
+  nd: 'PHUTHUMA: Impophoma zamanzi eKhami River zivale ibholoho! Imuli ezingu-50 zivalelwe phakathi kwazo kulabantwana abangu-32 labogogo abangu-9. Sidinga izikepe lezingubo masinyane!',
+  sn: 'CHIMBI CHIMBI: Mvura yakawanda yaputsa pombi huru kuCowdray Park pedyo nechikoro. Vanhu vanosvika 400 kusanganisira madzimai 120 nevana 85 havana mvura yakachena, kune njodzi yekolera!',
+};
+
+const DRAFT_STORAGE_KEY = 'crisis_mapping_report_draft_v1';
+const ALLOWED_CATEGORIES = ['flood', 'earthquake', 'fire', 'conflict', 'displacement', 'disease', 'infrastructure', 'other'];
+const ALLOWED_SEVERITIES = ['low', 'medium', 'high', 'critical'];
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function hasDraftContent(data) {
   return Object.keys(INITIAL_FORM_DATA).some(
@@ -141,40 +147,6 @@ function validateReportForm(data) {
   return errors;
 }
 
-async function parseErrorResponse(response, fallbackMessage) {
-  const fieldErrors = {};
-  let message = fallbackMessage;
-
-  try {
-    const data = await response.json();
-    if (data && typeof data === 'object') {
-      if (data.message) {
-        message = data.message;
-      } else if (data.error) {
-        message = data.error;
-      }
-
-      if (data.fieldErrors && typeof data.fieldErrors === 'object') {
-        Object.assign(fieldErrors, data.fieldErrors);
-      }
-
-      if (Array.isArray(data.errors)) {
-        data.errors.forEach((err) => {
-          const field = err.field || err.path || err.param;
-          const msg = err.message || err.msg;
-          if (field && msg && !fieldErrors[field]) {
-            fieldErrors[field] = msg;
-          }
-        });
-      }
-    }
-  } catch {
-    // Non-JSON error body; keep fallback message
-  }
-
-  return { message, fieldErrors };
-}
-
 function ReportIncident({ onIncidentCreated }) {
   const navigate = useNavigate();
   const photoInputRef = useRef(null);
@@ -190,11 +162,11 @@ function ReportIncident({ onIncidentCreated }) {
       : null
   );
   const [fieldErrors, setFieldErrors] = useState({});
-  const [submitError, setSubmitError] = useState(null);
-
   const [loading, setLoading] = useState(false);
   const [photoFile, setPhotoFile] = useState(null);
   const [showMap, setShowMap] = useState(false);
+  const [submitAlert, setSubmitAlert] = useState(null);
+  const [editingQueueId, setEditingQueueId] = useState(null);
 
   // WhatsApp / SMS Quick-Ingest state
   const [rawMessage, setRawMessage] = useState('');
@@ -240,9 +212,10 @@ function ReportIncident({ onIncidentCreated }) {
   useEffect(() => {
     const handleOnline = async () => {
       setIsOnline(true);
-      if (getOfflineQueue().length > 0) {
+      const hasRetryableItems = getOfflineQueue().some((item) => !isClientErrorStatus(item._last_status));
+      if (hasRetryableItems) {
         setSyncing(true);
-        const res = await syncOfflineQueue();
+        const res = await syncOfflineQueue({ skipClientErrors: true });
         setQueuedReports(getOfflineQueue());
         setSyncing(false);
         if (res.synced > 0 && onIncidentCreated) onIncidentCreated();
@@ -299,7 +272,8 @@ function ReportIncident({ onIncidentCreated }) {
     setDraftRestored(false);
     setPhotoReattachPrompt(null);
     setFieldErrors({});
-    setSubmitError(null);
+    setSubmitAlert(null);
+    setEditingQueueId(null);
     setParseNotice(null);
     setParseMeta(null);
     if (photoInputRef.current) {
@@ -381,6 +355,27 @@ function ReportIncident({ onIncidentCreated }) {
     }
   };
 
+  const handleLoadQueuedReport = (item) => {
+    const restored = { ...INITIAL_FORM_DATA };
+    Object.keys(INITIAL_FORM_DATA).forEach((key) => {
+      if (item[key] !== undefined && item[key] !== null) {
+        restored[key] = item[key];
+      }
+    });
+    setFormData(restored);
+    setEditingQueueId(item._local_id || null);
+    setFieldErrors({});
+    setSubmitAlert(null);
+  };
+
+  const handleRemoveQueuedReport = (localId) => {
+    const updated = removeOfflineReport(localId);
+    setQueuedReports(updated);
+    if (editingQueueId === localId) {
+      setEditingQueueId(null);
+    }
+  };
+
   const handleGetLocation = () => {
     if (navigator.geolocation) {
       navigator.geolocation.getCurrentPosition((position) => {
@@ -428,26 +423,42 @@ function ReportIncident({ onIncidentCreated }) {
 
   const effectivelyOffline = !isOnline || simulateOffline;
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const saveCurrentReportOffline = (headline) => {
+    if (editingQueueId) {
+      removeOfflineReport(editingQueueId);
+      setEditingQueueId(null);
+    }
+    const hadPhoto = Boolean(photoFile);
+    enqueueOfflineReport(formData, { hadPhoto });
+    setQueuedReports(getOfflineQueue());
+    trackOutcome('offline_queued', { durationMs: Date.now() - startedAt, metadata: { category: formData.category } });
+    setSubmitAlert({
+      type: 'queued',
+      title: headline,
+      photoWarning: hadPhoto,
+    });
+  };
 
+  const submitReport = async () => {
     const validationErrors = validateReportForm(formData);
     if (Object.keys(validationErrors).length > 0) {
+      const errorMessages = Object.values(validationErrors);
       setFieldErrors(validationErrors);
-      setSubmitError('Please fix the highlighted fields before submitting your report.');
+      setSubmitAlert({
+        type: 'validation',
+        title: `Please fix the highlighted fields before submitting your report: ${errorMessages.join('; ')}.`,
+        messages: errorMessages,
+      });
       return;
     }
 
     setFieldErrors({});
-    setSubmitError(null);
     setLoading(true);
+    setSubmitAlert(null);
 
     if (effectivelyOffline) {
-      enqueueOfflineReport(formData);
-      setQueuedReports(getOfflineQueue());
-      trackOutcome('offline_queued', { durationMs: Date.now() - startedAt, metadata: { category: formData.category } });
+      saveCurrentReportOffline('Saved to Offline Queue! It will auto-sync as soon as connectivity is restored.');
       setLoading(false);
-      setParseNotice('Saved to Offline Queue! It will auto-sync as soon as connectivity is restored.');
       return;
     }
 
@@ -469,6 +480,11 @@ function ReportIncident({ onIncidentCreated }) {
         clearSavedDraft();
         setDraftRestored(false);
         setPhotoReattachPrompt(null);
+        if (editingQueueId) {
+          removeOfflineReport(editingQueueId);
+          setQueuedReports(getOfflineQueue());
+          setEditingQueueId(null);
+        }
         trackOutcome('report_submitted', {
           durationMs: Date.now() - startedAt,
           metadata: { source: formData.source_channel, category: formData.category },
@@ -478,26 +494,36 @@ function ReportIncident({ onIncidentCreated }) {
         return;
       }
 
-      const fallbackMsg =
-        response.status >= 500
-          ? 'Server error while saving your report. Your form entries are preserved — please try again.'
-          : 'Your report could not be submitted. Please check the highlighted fields.';
-      const parsedError = await parseErrorResponse(response, fallbackMsg);
-      setFieldErrors(parsedError.fieldErrors);
-      setSubmitError(parsedError.message);
+      const parsedError = await parseApiErrorResponse(response);
+      setFieldErrors(parsedError.fieldErrors || {});
+
+      if (isClientErrorStatus(response.status)) {
+        setSubmitAlert({
+          type: 'validation',
+          title: `Could not submit report. Please fix the following: ${parsedError.summary}.`,
+          messages: parsedError.messages,
+          note: 'Note: This report was not queued offline. Please resolve the validation errors above and try again.',
+        });
+      } else {
+        setSubmitAlert({
+          type: 'server',
+          title: `Server error (HTTP ${response.status}): ${parsedError.summary}`,
+          messages: parsedError.messages,
+          note: 'Your form entries are still intact. You can retry submitting now or save this report offline.',
+        });
+      }
     } catch (error) {
       console.error('Network error — queuing offline:', error);
-      enqueueOfflineReport(formData);
-      setQueuedReports(getOfflineQueue());
-      setSubmitError(
-        'Network unreachable — your report was queued offline and your form draft remains saved.'
-      );
+      saveCurrentReportOffline('Network unreachable — report safely queued offline and will sync automatically.');
     } finally {
       setLoading(false);
     }
   };
 
-  const errorList = Object.entries(fieldErrors);
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    await submitReport();
+  };
 
   return (
     <div className="report-incident">
@@ -543,20 +569,71 @@ function ReportIncident({ onIncidentCreated }) {
 
       {/* Offline Queue Banner */}
       {queuedReports.length > 0 && (
-        <div className="offline-queue-banner">
-          <div>
-            <strong>{queuedReports.length} Report{queuedReports.length > 1 ? 's' : ''} Queued Offline</strong>
-            <span className="queue-sub"> Stored locally on this device until network is restored.</span>
+        <section className="offline-queue-banner" aria-label="Offline Queue">
+          <div className="offline-queue-header">
+            <div className="offline-queue-title">
+              <span className="queue-status-dot" aria-hidden="true" />
+              <strong>
+                {queuedReports.length} Report{queuedReports.length > 1 ? 's' : ''} Queued Offline
+              </strong>
+            </div>
+            <button
+              type="button"
+              className="btn-sync-queue"
+              disabled={effectivelyOffline || syncing}
+              onClick={handleSyncNow}
+            >
+              <FiRefreshCw /> {syncing ? 'Syncing...' : 'Sync Queue Now'}
+            </button>
           </div>
-          <button
-            type="button"
-            className="btn-sync-queue"
-            disabled={effectivelyOffline || syncing}
-            onClick={handleSyncNow}
-          >
-            <FiRefreshCw /> {syncing ? 'Syncing...' : 'Sync Queue Now'}
-          </button>
-        </div>
+          <div className="offline-queue-list">
+            {queuedReports.map((item, idx) => {
+              const hasError = Boolean(item._last_error);
+              const isClientError = isClientErrorStatus(item._last_status);
+              const itemKey = item._local_id || `queued-${idx}`;
+              const statusLabel = isClientError
+                ? `Needs fix: ${item._last_error}`
+                : item._last_status
+                  ? `Sync failed (HTTP ${item._last_status}): ${item._last_error}`
+                  : `Sync failed: ${item._last_error}`;
+
+              return (
+                <div className="offline-queue-item" key={itemKey}>
+                  <div className="offline-queue-item-info">
+                    <span className="offline-queue-item-title">
+                      {item.title || 'Untitled Incident'}
+                    </span>
+                    {hasError ? (
+                      <span className="queue-error-tag">{statusLabel}</span>
+                    ) : (
+                      <span className="queue-waiting-text">
+                        {item._had_photo
+                          ? 'Saved offline without photo · Waiting to sync'
+                          : 'Waiting to sync'}
+                      </span>
+                    )}
+                  </div>
+                  <div className="offline-queue-item-actions">
+                    <button
+                      type="button"
+                      className="btn-queue-edit"
+                      onClick={() => handleLoadQueuedReport(item)}
+                    >
+                      Load to Edit
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-queue-remove"
+                      onClick={() => handleRemoveQueuedReport(item._local_id)}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
       )}
 
       {/* WhatsApp / SMS Quick-Ingest Card */}
@@ -612,23 +689,6 @@ function ReportIncident({ onIncidentCreated }) {
           </div>
         )}
       </div>
-
-      {/* Submission / Validation Error Summary Banner */}
-      {submitError && (
-        <div className="form-error-banner" role="alert">
-          <div className="form-error-header">
-            <FiAlertCircle />
-            <strong>{submitError}</strong>
-          </div>
-          {errorList.length > 0 && (
-            <ul className="form-error-list">
-              {errorList.map(([field, msg]) => (
-                <li key={field}>{msg}</li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
 
       <form onSubmit={handleSubmit} className="report-form" noValidate>
         <div className="form-group">
@@ -945,6 +1005,54 @@ function ReportIncident({ onIncidentCreated }) {
             </div>
           )}
         </div>
+
+        {submitAlert && (
+          <div
+            role="alert"
+            className={`submit-alert submit-alert-${submitAlert.type}`}
+          >
+            <p className="submit-alert-title">{submitAlert.title}</p>
+            {submitAlert.messages && submitAlert.messages.length > 1 && (
+              <ul className="submit-alert-list">
+                {submitAlert.messages.map((msg, idx) => (
+                  <li key={`${msg}-${idx}`}>{msg}</li>
+                ))}
+              </ul>
+            )}
+            {submitAlert.note && (
+              <p className="submit-alert-note">{submitAlert.note}</p>
+            )}
+            {submitAlert.photoWarning && (
+              <p className="submit-alert-note submit-alert-photo-warning">
+                Photo not saved offline: Offline storage saves text fields only. Please re-attach your photo when you are back online.
+              </p>
+            )}
+            {submitAlert.type === 'server' && (
+              <div className="submit-alert-actions">
+                <button
+                  type="button"
+                  className="btn-alert-retry"
+                  disabled={loading}
+                  onClick={submitReport}
+                >
+                  Retry Submit
+                </button>
+                <button
+                  type="button"
+                  className="btn-alert-offline"
+                  disabled={loading}
+                  onClick={() =>
+                    saveCurrentReportOffline(
+                      'Saved to Offline Queue! It will auto-sync as soon as the server is available.'
+                    )
+                  }
+                >
+                  Save Offline Instead
+                </button>
+              </div>
+            )}
+          </div>
+        )}
 
         <div className="form-actions">
           <button type="submit" className="btn-primary" disabled={loading}>
