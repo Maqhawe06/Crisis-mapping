@@ -2,10 +2,10 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import './Navbar.css';
 import { FiMapPin, FiPlus, FiList, FiActivity, FiMail, FiSettings, FiAlertTriangle, FiLayers, FiShield, FiGlobe, FiTrendingUp } from 'react-icons/fi';
-import { useLanguage } from '../context/LanguageContext';
+import { useLanguage, TRANSLATIONS } from '../context/LanguageContext';
 
 function Navbar({ onContactClick, role = 'eoc', onRoleChange }) {
-  const { t, openPortal } = useLanguage();
+  const { language, selectLanguage, t, translate, openPortal } = useLanguage();
 
   return (
     <nav className="navbar">
@@ -50,11 +50,34 @@ function Navbar({ onContactClick, role = 'eoc', onRoleChange }) {
             </Link>
           </li>
           <li className="nav-item">
+            <div
+              className="lang-switcher"
+              role="group"
+              aria-label={translate('navbar.languageSwitcherLabel')}
+            >
+              {Object.values(TRANSLATIONS).map((opt) => {
+                const active = language === opt.code;
+                return (
+                  <button
+                    key={opt.code}
+                    type="button"
+                    onClick={() => selectLanguage(opt.code)}
+                    className={`lang-switch-btn ${active ? 'active' : ''}`}
+                    aria-pressed={active}
+                    title={translate('navbar.switchLanguageTitle', { language: opt.label })}
+                  >
+                    {opt.shortLabel}
+                  </button>
+                );
+              })}
+            </div>
+          </li>
+          <li className="nav-item">
             <button
               type="button"
               onClick={openPortal}
               className="nav-link lang-portal-btn"
-              title="Change preferred language or chat with the AI Crisis Portal"
+              title={translate('navbar.aiPortalTitle')}
             >
               <FiGlobe /> {t.shortLabel} • {t.navAiPortal}
             </button>
@@ -64,7 +87,7 @@ function Navbar({ onContactClick, role = 'eoc', onRoleChange }) {
               type="button"
               onClick={() => onRoleChange && onRoleChange(role === 'eoc' ? 'public' : 'eoc')}
               className={`nav-link role-toggle-btn ${role === 'public' ? 'is-public' : 'is-eoc'}`}
-              title="Toggle between EOC Commander (full PII) and Public View (Do No Harm redaction)"
+              title={translate('navbar.roleToggleTitle')}
             >
               <FiShield /> {role === 'public' ? t.rolePublic : t.roleEoc}
             </button>

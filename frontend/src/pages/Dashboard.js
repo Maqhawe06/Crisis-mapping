@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { LineChart, Line, PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
+import { useLanguage } from '../context/LanguageContext';
 import './Dashboard.css';
 
 const CATEGORY_COLORS = ['#e74c3c', '#f39c12', '#3498db', '#27ae60', '#9b59b6', '#e67e22', '#1abc9c', '#34495e'];
@@ -20,6 +21,7 @@ const DASHBOARD_ENDPOINTS = [
 ];
 
 function Dashboard({ incidents }) {
+  const { t, translate } = useLanguage();
   const [summary, setSummary] = useState(null);
   const [categories, setCategories] = useState([]);
   const [severities, setSeverities] = useState([]);
@@ -57,8 +59,8 @@ function Dashboard({ incidents }) {
         }
         throw new Error(
           serverMessage
-            ? `Failed to load dashboard data (${failedResponse.status}): ${serverMessage}`
-            : `Failed to load dashboard data (HTTP ${failedResponse.status})`
+            ? translate('dashboard.loadErrorHttpWithMsg', { status: failedResponse.status, message: serverMessage })
+            : translate('dashboard.loadErrorHttp', { status: failedResponse.status })
         );
       }
 
@@ -67,7 +69,7 @@ function Dashboard({ incidents }) {
       );
 
       if (!summaryData || typeof summaryData !== 'object' || Array.isArray(summaryData)) {
-        throw new Error('Dashboard summary returned an unexpected response format.');
+        throw new Error(translate('dashboard.loadErrorUnexpected'));
       }
 
       if (!isMountedRef.current || requestId !== requestIdRef.current) {
@@ -85,13 +87,13 @@ function Dashboard({ incidents }) {
       if (!isMountedRef.current || requestId !== requestIdRef.current) {
         return;
       }
-      setError(err?.message || 'Unable to load dashboard data. Please try again.');
+      setError(err?.message || translate('dashboard.loadErrorFallback'));
     } finally {
       if (isMountedRef.current && requestId === requestIdRef.current) {
         setIsLoading(false);
       }
     }
-  }, []);
+  }, [translate]);
 
   useEffect(() => {
     fetchDashboardData();
@@ -101,7 +103,7 @@ function Dashboard({ incidents }) {
     return (
       <div className="dashboard">
         <div className="dashboard-error-panel" role="alert">
-          <h2>Unable to load dashboard</h2>
+          <h2>{translate('dashboard.loadErrorHeading')}</h2>
           <p className="dashboard-error-message">{error}</p>
           <div className="dashboard-error-actions">
             <button
@@ -110,7 +112,7 @@ function Dashboard({ incidents }) {
               onClick={fetchDashboardData}
               disabled={isLoading}
             >
-              {isLoading ? 'Retrying...' : 'Retry'}
+              {isLoading ? translate('common.retrying') : translate('common.retry')}
             </button>
           </div>
         </div>
@@ -121,7 +123,7 @@ function Dashboard({ incidents }) {
   if (!summary) {
     return (
       <div className="loading" role="status">
-        Loading dashboard...
+        {translate('dashboard.loading')}
       </div>
     );
   }
@@ -136,12 +138,12 @@ function Dashboard({ incidents }) {
     <div className="dashboard">
       <div className="dashboard-header">
         <div>
-          <h1>Crisis Mapping Command Dashboard</h1>
-          <p className="dashboard-subtitle">Live situational overview & operational metrics</p>
+          <h1>{translate('dashboard.title')}</h1>
+          <p className="dashboard-subtitle">{translate('dashboard.subtitle')}</p>
         </div>
         <div className="dashboard-quick-actions">
-          <Link to="/map" className="quick-action-btn primary">Open Tactical Map</Link>
-          <Link to="/report" className="quick-action-btn secondary">+ Report Incident</Link>
+          <Link to="/map" className="quick-action-btn primary">{translate('dashboard.openTacticalMap')}</Link>
+          <Link to="/report" className="quick-action-btn secondary">{translate('dashboard.reportIncidentBtn')}</Link>
         </div>
       </div>
 
@@ -149,8 +151,8 @@ function Dashboard({ incidents }) {
       {error && (
         <div className="dashboard-error-banner" role="alert">
           <div className="error-banner-content">
-            <strong>Unable to refresh dashboard data.</strong>
-            <span>{error} Showing the last loaded metrics.</span>
+            <strong>{translate('dashboard.refreshErrorTitle')}</strong>
+            <span>{translate('dashboard.refreshErrorDetail', { error })}</span>
           </div>
           <button
             type="button"
@@ -158,7 +160,7 @@ function Dashboard({ incidents }) {
             onClick={fetchDashboardData}
             disabled={isLoading}
           >
-            {isLoading ? 'Retrying...' : 'Retry'}
+            {isLoading ? translate('common.retrying') : translate('common.retry')}
           </button>
         </div>
       )}
@@ -169,7 +171,11 @@ function Dashboard({ incidents }) {
           <div className="alert-banner-left">
             <span className="alert-pulse-dot" />
             <div>
-              <strong>{criticalActive.length} Active Critical {criticalActive.length === 1 ? 'Incident' : 'Incidents'} Requiring Attention</strong>
+              <strong>
+                {criticalActive.length === 1
+                  ? translate('dashboard.criticalBannerSingle', { count: criticalActive.length })
+                  : translate('dashboard.criticalBannerPlural', { count: criticalActive.length })}
+              </strong>
               <div className="alert-links">
                 {criticalActive.slice(0, 3).map((item) => (
                   <Link key={item.id} to={`/incidents/${item.id}`} className="alert-chip">
@@ -185,42 +191,38 @@ function Dashboard({ incidents }) {
       {/* Summary Cards */}
       <div className="summary-cards">
         <div className="card critical">
-          <h3>Critical Incidents</h3>
+          <h3>{translate('dashboard.cardCritical')}</h3>
           <p className="big-number">{summary.critical_incidents}</p>
         </div>
         <div className="card active">
-          <h3>Active Incidents</h3>
+          <h3>{translate('dashboard.cardActive')}</h3>
           <p className="big-number">{summary.active_incidents}</p>
         </div>
         <div className="card resolved">
-          <h3>Resolved</h3>
+          <h3>{translate('dashboard.cardResolved')}</h3>
           <p className="big-number">{summary.resolved_incidents}</p>
         </div>
         <div className="card total">
-          <h3>Total Incidents</h3>
+          <h3>{translate('dashboard.cardTotal')}</h3>
           <p className="big-number">{summary.total_incidents}</p>
         </div>
         <div className="card regions">
-          <h3>Affected Regions</h3>
+          <h3>{translate('dashboard.cardRegions')}</h3>
           <p className="big-number">{summary.affected_regions}</p>
         </div>
         <div className="card responders">
-          <h3>Responders Deployed</h3>
+          <h3>{translate('dashboard.cardResponders')}</h3>
           <p className="big-number">{summary.responders_deployed || 0}</p>
         </div>
       </div>
 
       {isEmptyDashboard ? (
         <div className="dashboard-empty-state">
-          <h2>No incidents reported yet</h2>
-          <p>
-            Your command dashboard is connected and ready. Report your first incident to
-            populate category breakdowns, severity charts, 30-day trends, and affected
-            region summaries, or open the tactical map to inspect coverage.
-          </p>
+          <h2>{translate('dashboard.emptyHeading')}</h2>
+          <p>{translate('dashboard.emptyBody')}</p>
           <div className="empty-state-actions">
-            <Link to="/report" className="empty-state-btn primary">Report First Incident</Link>
-            <Link to="/map" className="empty-state-btn secondary">Open Tactical Map</Link>
+            <Link to="/report" className="empty-state-btn primary">{translate('dashboard.emptyReportCta')}</Link>
+            <Link to="/map" className="empty-state-btn secondary">{translate('dashboard.openTacticalMap')}</Link>
           </div>
         </div>
       ) : (
@@ -228,7 +230,7 @@ function Dashboard({ incidents }) {
           {/* Charts */}
           <div className="charts-container">
             <div className="chart">
-              <h2>Incidents by Category</h2>
+              <h2>{translate('dashboard.chartByCategory')}</h2>
               <ResponsiveContainer width="100%" height={300}>
                 <PieChart>
                   <Pie
@@ -236,7 +238,7 @@ function Dashboard({ incidents }) {
                     cx="50%"
                     cy="50%"
                     labelLine={false}
-                    label={({ category, count }) => `${category}: ${count}`}
+                    label={({ category, count }) => `${t.common.categories[category] || category}: ${count}`}
                     outerRadius={95}
                     fill="#8884d8"
                     dataKey="count"
@@ -252,11 +254,11 @@ function Dashboard({ incidents }) {
             </div>
 
             <div className="chart">
-              <h2>Incidents by Severity</h2>
+              <h2>{translate('dashboard.chartBySeverity')}</h2>
               <ResponsiveContainer width="100%" height={300}>
                 <BarChart data={severities}>
                   <CartesianGrid strokeDasharray="3 3" />
-                  <XAxis dataKey="severity" />
+                  <XAxis dataKey="severity" tickFormatter={(sev) => t.common.severities[sev] || sev} />
                   <YAxis allowDecimals={false} />
                   <Tooltip />
                   <Bar dataKey="count" radius={[6, 6, 0, 0]}>
@@ -271,7 +273,7 @@ function Dashboard({ incidents }) {
 
           {/* Trends */}
           <div className="chart full-width">
-            <h2>Incident Trends (Last 30 Days)</h2>
+            <h2>{translate('dashboard.chartTrends')}</h2>
             <ResponsiveContainer width="100%" height={280}>
               <LineChart data={trends}>
                 <CartesianGrid strokeDasharray="3 3" />
@@ -285,7 +287,7 @@ function Dashboard({ incidents }) {
                   stroke="#e74c3c"
                   strokeWidth={3}
                   dot={{ r: 4 }}
-                  name="Incidents"
+                  name={translate('dashboard.chartTrendsLegend')}
                 />
               </LineChart>
             </ResponsiveContainer>
@@ -295,19 +297,26 @@ function Dashboard({ incidents }) {
           <div className="charts-container">
             <div className="chart">
               <div className="section-header-row">
-                <h2>Live Incident Feed</h2>
-                <Link to="/incidents" className="view-all-link">View All →</Link>
+                <h2>{translate('dashboard.liveFeedHeading')}</h2>
+                <Link to="/incidents" className="view-all-link">{translate('dashboard.viewAllLink')}</Link>
               </div>
               <div className="feed-list">
                 {recentIncidents.map((item) => (
                   <Link key={item.id} to={`/incidents/${item.id}`} className={`feed-item sev-border-${item.severity}`}>
                     <div className="feed-top">
                       <span className="feed-title">{item.title}</span>
-                      <span className={`feed-badge sev-${item.severity}`}>{item.severity}</span>
+                      <span className={`feed-badge sev-${item.severity}`}>
+                        {t.common.severities[item.severity] || item.severity}
+                      </span>
                     </div>
                     <div className="feed-meta">
                       <span>{item.location_name}</span>
-                      <span>{item.status} • {item.responders_count || 0} responders</span>
+                      <span>
+                        {translate('dashboard.feedRespondersMeta', {
+                          status: t.common.statuses[item.status] || item.status,
+                          count: item.responders_count || 0,
+                        })}
+                      </span>
                     </div>
                   </Link>
                 ))}
@@ -315,13 +324,16 @@ function Dashboard({ incidents }) {
             </div>
 
             <div className="chart">
-              <h2>Top Affected Regions</h2>
+              <h2>{translate('dashboard.topRegionsHeading')}</h2>
               <div className="regions-list">
                 {topRegions.map((region, idx) => (
                   <div key={idx} className="region-item">
                     <span className="region-name">{region.location_name}</span>
                     <span className="region-stats">
-                      Total: {region.incident_count} | Critical: {region.critical_incidents}
+                      {translate('dashboard.regionStats', {
+                        total: region.incident_count,
+                        critical: region.critical_incidents,
+                      })}
                     </span>
                   </div>
                 ))}

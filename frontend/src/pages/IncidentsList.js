@@ -2,9 +2,11 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import './IncidentsList.css';
 import { FiEdit2, FiTrash2, FiEye } from 'react-icons/fi';
+import { useLanguage } from '../context/LanguageContext';
 
 function IncidentsList({ incidents, onRefresh }) {
   const navigate = useNavigate();
+  const { t, translate } = useLanguage();
   const [filters, setFilters] = useState({ category: '', severity: '', status: '' });
   const [searchTerm, setSearchTerm] = useState('');
 
@@ -29,7 +31,7 @@ function IncidentsList({ incidents, onRefresh }) {
   };
 
   const handleDelete = async (id) => {
-    if (window.confirm('Are you sure you want to delete this incident?')) {
+    if (window.confirm(translate('incidents.confirmDelete'))) {
       try {
         await fetch(`/api/incidents/${id}`, { method: 'DELETE' });
         onRefresh();
@@ -52,43 +54,43 @@ function IncidentsList({ incidents, onRefresh }) {
   return (
     <div className="incidents-list">
       <div className="header">
-        <h1>Crisis Incidents</h1>
-        <button className="btn-primary" onClick={() => navigate('/report')}>+ Report New</button>
+        <h1>{translate('incidents.title')}</h1>
+        <button className="btn-primary" onClick={() => navigate('/report')}>{translate('incidents.reportNewBtn')}</button>
       </div>
 
       {/* Filters */}
       <div className="filters">
         <input
           type="text"
-          placeholder="Search by title or location..."
+          placeholder={translate('incidents.searchPlaceholder')}
           value={searchTerm}
           onChange={(e) => setSearchTerm(e.target.value)}
           className="search-input"
         />
         <select value={filters.category} onChange={(e) => setFilters({ ...filters, category: e.target.value })}>
-          <option value="">All Categories</option>
-          <option value="flood">Flood</option>
-          <option value="earthquake">Earthquake</option>
-          <option value="fire">Fire</option>
-          <option value="conflict">Conflict</option>
-          <option value="displacement">Displacement</option>
-          <option value="disease">Disease</option>
-          <option value="infrastructure">Infrastructure</option>
-          <option value="other">Other</option>
+          <option value="">{translate('incidents.allCategories')}</option>
+          <option value="flood">{translate('common.categories.flood')}</option>
+          <option value="earthquake">{translate('common.categories.earthquake')}</option>
+          <option value="fire">{translate('common.categories.fire')}</option>
+          <option value="conflict">{translate('common.categories.conflict')}</option>
+          <option value="displacement">{translate('common.categories.displacement')}</option>
+          <option value="disease">{translate('common.categories.disease')}</option>
+          <option value="infrastructure">{translate('common.categories.infrastructure')}</option>
+          <option value="other">{translate('common.categories.other')}</option>
         </select>
         <select value={filters.severity} onChange={(e) => setFilters({ ...filters, severity: e.target.value })}>
-          <option value="">All Severity Levels</option>
-          <option value="low">Low</option>
-          <option value="medium">Medium</option>
-          <option value="high">High</option>
-          <option value="critical">Critical</option>
+          <option value="">{translate('incidents.allSeverities')}</option>
+          <option value="low">{translate('common.severities.low')}</option>
+          <option value="medium">{translate('common.severities.medium')}</option>
+          <option value="high">{translate('common.severities.high')}</option>
+          <option value="critical">{translate('common.severities.critical')}</option>
         </select>
         <select value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value })}>
-          <option value="">All Status</option>
-          <option value="reported">Reported</option>
-          <option value="verified">Verified</option>
-          <option value="responding">Responding</option>
-          <option value="resolved">Resolved</option>
+          <option value="">{translate('incidents.allStatuses')}</option>
+          <option value="reported">{translate('common.statuses.reported')}</option>
+          <option value="verified">{translate('common.statuses.verified')}</option>
+          <option value="responding">{translate('common.statuses.responding')}</option>
+          <option value="resolved">{translate('common.statuses.resolved')}</option>
         </select>
       </div>
 
@@ -97,14 +99,14 @@ function IncidentsList({ incidents, onRefresh }) {
         <table className="incidents-table">
           <thead>
             <tr>
-              <th>Title</th>
-              <th>Location</th>
-              <th>Category</th>
-              <th>Severity</th>
-              <th>Status</th>
-              <th>Reported By</th>
-              <th>Date</th>
-              <th>Actions</th>
+              <th>{translate('incidents.colTitle')}</th>
+              <th>{translate('incidents.colLocation')}</th>
+              <th>{translate('incidents.colCategory')}</th>
+              <th>{translate('incidents.colSeverity')}</th>
+              <th>{translate('incidents.colStatus')}</th>
+              <th>{translate('incidents.colReportedBy')}</th>
+              <th>{translate('incidents.colDate')}</th>
+              <th>{translate('incidents.colActions')}</th>
             </tr>
           </thead>
           <tbody>
@@ -112,23 +114,27 @@ function IncidentsList({ incidents, onRefresh }) {
               <tr key={incident.id} className={`severity-${incident.severity}`}>
                 <td className="title">{incident.title}</td>
                 <td>{incident.location_name}</td>
-                <td><span className="badge category">{incident.category}</span></td>
+                <td><span className="badge category">{t.common.categories[incident.category] || incident.category}</span></td>
                 <td>
                   <span className="badge severity" style={{ background: getSeverityColor(incident.severity) }}>
-                    {incident.severity}
+                    {t.common.severities[incident.severity] || incident.severity}
                   </span>
                 </td>
-                <td><span className={`badge status status-${getStatusBadge(incident.status)}`}>{incident.status}</span></td>
+                <td>
+                  <span className={`badge status status-${getStatusBadge(incident.status)}`}>
+                    {t.common.statuses[incident.status] || incident.status}
+                  </span>
+                </td>
                 <td>{incident.reported_by}</td>
                 <td>{new Date(incident.created_at).toLocaleDateString()}</td>
                 <td className="actions">
-                  <button onClick={() => navigate(`/incidents/${incident.id}`)} className="btn-icon" title="View">
+                  <button onClick={() => navigate(`/incidents/${incident.id}`)} className="btn-icon" title={translate('common.view')}>
                     <FiEye />
                   </button>
-                  <button onClick={() => navigate(`/incidents/${incident.id}`)} className="btn-icon" title="Edit">
+                  <button onClick={() => navigate(`/incidents/${incident.id}`)} className="btn-icon" title={translate('common.edit')}>
                     <FiEdit2 />
                   </button>
-                  <button onClick={() => handleDelete(incident.id)} className="btn-icon delete" title="Delete">
+                  <button onClick={() => handleDelete(incident.id)} className="btn-icon delete" title={translate('common.delete')}>
                     <FiTrash2 />
                   </button>
                 </td>
@@ -140,7 +146,7 @@ function IncidentsList({ incidents, onRefresh }) {
 
       {filteredIncidents.length === 0 && (
         <div className="no-results">
-          <p>No incidents found matching your criteria</p>
+          <p>{translate('incidents.noResults')}</p>
         </div>
       )}
     </div>

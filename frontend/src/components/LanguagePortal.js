@@ -7,7 +7,7 @@ import './LanguagePortal.css';
 
 function LanguagePortal({ onIncidentCreated }) {
   const navigate = useNavigate();
-  const { language, selectLanguage, isPortalOpen, completeGateAndEnter, t } = useLanguage();
+  const { language, selectLanguage, isPortalOpen, completeGateAndEnter, t, translate } = useLanguage();
 
   const [chatInput, setChatInput] = useState('');
   const [messages, setMessages] = useState([]);
@@ -64,7 +64,7 @@ function LanguagePortal({ onIncidentCreated }) {
         ...prev,
         {
           role: 'assistant',
-          text: 'Connection issue reaching AI assistant — you can still enter the app and queue reports offline.',
+          text: translate('portal.connectionError'),
           engine: 'offline',
         },
       ]);
@@ -128,7 +128,7 @@ function LanguagePortal({ onIncidentCreated }) {
         </div>
 
         {/* Language Selection Cards */}
-        <div className="lang-cards-grid" role="radiogroup" aria-label="Preferred language">
+        <div className="lang-cards-grid" role="radiogroup" aria-label={translate('portal.preferredLanguageAria')}>
           {Object.values(TRANSLATIONS).map((opt) => {
             const selected = language === opt.code;
             return (
@@ -179,7 +179,7 @@ function LanguagePortal({ onIncidentCreated }) {
                 className="portal-chip urgent"
                 onClick={() => handleAskAi(t.quickSampleReport)}
               >
-                <FiAlertTriangle /> {t.label} SOS Demo
+                <FiAlertTriangle /> {translate('portal.sosDemoBtn', { language: t.label })}
               </button>
             </div>
           </div>
@@ -192,8 +192,8 @@ function LanguagePortal({ onIncidentCreated }) {
                   {m.role === 'assistant' && m.engine && (
                     <span className="portal-msg-meta">
                       {m.engine === 'openrouter_ai'
-                        ? `OpenRouter AI (${m.model || 'free'})`
-                        : 'Multilingual Crisis Engine'}
+                        ? translate('portal.engineOpenRouter', { model: m.model || 'free' })
+                        : translate('portal.engineMultilingual')}
                     </span>
                   )}
                 </div>
@@ -205,18 +205,22 @@ function LanguagePortal({ onIncidentCreated }) {
             <div className="portal-draft-card">
               <div className="portal-draft-top">
                 <strong>{t.draftDetectedTitle}</strong>
-                <span className={`draft-sev sev-${activeDraft.severity}`}>{activeDraft.severity}</span>
+                <span className={`draft-sev sev-${activeDraft.severity}`}>
+                  {t.common.severities[activeDraft.severity] || activeDraft.severity}
+                </span>
               </div>
               <p className="portal-draft-summary">
-                <strong>{activeDraft.category.toUpperCase()}</strong> • {activeDraft.location_name} • Affected: {activeDraft.affected_people}
-                {activeDraft.affected_children > 0 ? ` (Children: ${activeDraft.affected_children})` : ''}
+                <strong>{(t.common.categories[activeDraft.category] || activeDraft.category).toUpperCase()}</strong> • {activeDraft.location_name} • {translate('portal.draftAffected', { count: activeDraft.affected_people })}
+                {activeDraft.affected_children > 0
+                  ? translate('portal.draftChildren', { count: activeDraft.affected_children })
+                  : ''}
               </p>
               <div className="portal-draft-actions">
                 <input
                   type="text"
                   value={reporterName}
                   onChange={(e) => setReporterName(e.target.value)}
-                  placeholder="Your name / organization (optional)"
+                  placeholder={translate('portal.reporterInputPlaceholder')}
                   className="portal-reporter-input"
                 />
                 <button
