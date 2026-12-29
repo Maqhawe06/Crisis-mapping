@@ -72,6 +72,53 @@
   border: 1px solid #f7dc6f;
 }
 
+.source-chip.timestamp {
+  background: #f4f6f7;
+  color: #34495e;
+  border: 1px solid #d5dbdb;
+}
+
+.demo-error-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: 8px;
+  background: #fdedec;
+  border: 1px solid #f5b7b1;
+  color: #922b21;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.demo-error-banner-msg {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.demo-retry-btn {
+  padding: 6px 14px;
+  border-radius: 6px;
+  border: 1px solid #c0392b;
+  background: #c0392b;
+  color: white;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.demo-retry-btn:hover:not(:disabled) {
+  background: #a93226;
+}
+
+.demo-retry-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
 .forecast-controls-card {
   background: white;
   padding: 18px 22px;
@@ -271,6 +318,87 @@
 .crisis-none {
   color: #7f8c8d;
   font-size: 12px;
+}
+
+.crisis-link {
+  text-decoration: none;
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+.crisis-link:hover {
+  opacity: 0.88;
+  text-decoration: underline;
+}
+
+.demo-panel-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.demo-panel-header .panel-note {
+  margin-bottom: 0;
+}
+
+.demo-export-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 14px;
+  border-radius: 7px;
+  border: 1px solid #1f618d;
+  background: #1f618d;
+  color: white;
+  font-weight: 700;
+  font-size: 13px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.demo-export-btn:hover:not(:disabled) {
+  background: #154360;
+}
+
+.demo-export-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.demo-table tbody tr.ward-row {
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.demo-table tbody tr.ward-row:hover {
+  background-color: #f4f8fb;
+}
+
+.demo-table tbody tr.ward-row.selected-row {
+  background-color: #fef5e7;
+  box-shadow: inset 4px 0 0 #e67e22;
+}
+
+.map-drill-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid #aed6f1;
+  background: #ebf5fb;
+  color: #1b4f72;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.map-drill-link:hover {
+  background: #d6eaf8;
+  color: #154360;
 }
 
 .demo-error-card {
