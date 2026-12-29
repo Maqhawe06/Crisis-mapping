@@ -1,18 +1,37 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import { MapContainer, TileLayer, Marker, Circle } from 'react-leaflet';
 import './IncidentDetail.css';
 import { FiArrowLeft, FiEdit2, FiTrash2, FiSend, FiCheckCircle, FiAlertCircle, FiUsers } from 'react-icons/fi';
 
 const STATUS_STEPS = ['reported', 'verified', 'responding', 'resolved'];
 
+function getSafeReturnPath(candidate) {
+  if (typeof candidate === 'string' && candidate.startsWith('/') && !candidate.startsWith('//')) {
+    return candidate;
+  }
+  return '/incidents';
+}
+
 function IncidentDetail({ role = 'eoc' }) {
   const { id } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
+
+  const returnPath = getSafeReturnPath(location.state?.from || searchParams.get('returnTo'));
+  const isFromAdmin = returnPath.startsWith('/admin/incidents');
+  const backLabel = isFromAdmin ? 'Back to Incidents Management' : 'Back to Incidents';
+  const shouldStartInEditMode = Boolean(
+    location.state?.edit ||
+      searchParams.get('edit') === 'true' ||
+      searchParams.get('mode') === 'edit'
+  );
+
   const [incident, setIncident] = useState(null);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
-  const [isEditing, setIsEditing] = useState(false);
+  const [isEditing, setIsEditing] = useState(shouldStartInEditMode);
   const [formData, setFormData] = useState({});
   const [statusUpdating, setStatusUpdating] = useState(false);
   const [dispatchForm, setDispatchForm] = useState({
@@ -55,6 +74,10 @@ function IncidentDetail({ role = 'eoc' }) {
     fetchIncident();
   }, [fetchIncident]);
 
+  useEffect(() => {
+    setIsEditing(shouldStartInEditMode);
+  }, [shouldStartInEditMode]);
+
   const showToast = (msg, type = 'success') => {
     setFeedback({ msg, type });
     setTimeout(() => setFeedback(null), 3500);
@@ -68,6 +91,12 @@ function IncidentDetail({ role = 'eoc' }) {
         body: JSON.stringify(formData),
       });
       if (!response.ok) throw new Error('Update failed');
+      if (isFromAdmin) {
+        navigate(returnPath, {
+          state: { feedback: 'Incident details updated.' },
+        });
+        return;
+      }
       await fetchIncident();
       setIsEditing(false);
       showToast('Incident details updated.');
@@ -129,7 +158,7 @@ function IncidentDetail({ role = 'eoc' }) {
     if (window.confirm('Are you sure you want to delete this incident?')) {
       try {
         await fetch(`/api/incidents/${id}`, { method: 'DELETE' });
-        navigate('/incidents');
+        navigate(returnPath);
       } catch (error) {
         console.error('Error deleting incident:', error);
       }
@@ -141,15 +170,15 @@ function IncidentDetail({ role = 'eoc' }) {
   if (notFound || !incident) {
     return (
       <div className="incident-detail">
-        <button className="back-btn" onClick={() => navigate('/incidents')}>
-          <FiArrowLeft /> Back to Incidents
+        <button className="back-btn" onClick={() => navigate(returnPath)}>
+          <FiArrowLeft /> {backLabel}
         </button>
         <div className="not-found-card">
           <FiAlertCircle className="not-found-icon" />
           <h1>Incident Not Found</h1>
           <p>No crisis incident exists with ID <strong>#{id}</strong>. It may have been removed or the link is invalid.</p>
           <div className="not-found-actions">
-            <button className="btn-primary" onClick={() => navigate('/incidents')}>Browse All Incidents</button>
+            <button className="btn-primary" onClick={() => navigate(returnPath)}>{isFromAdmin ? 'Return to Incidents Management' : 'Browse All Incidents'}</button>
             <button className="btn-secondary" onClick={() => navigate('/map')}>Open Crisis Map</button>
           </div>
         </div>
@@ -162,8 +191,8 @@ function IncidentDetail({ role = 'eoc' }) {
 
   return (
     <div className="incident-detail">
-      <button className="back-btn" onClick={() => navigate('/incidents')}>
-        <FiArrowLeft /> Back to Incidents
+      <button className="back-btn" onClick={() => navigate(returnPath)}>
+        <FiArrowLeft /> {backLabel}
       </button>
 
       {feedback && (

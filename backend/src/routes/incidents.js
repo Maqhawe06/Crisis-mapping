@@ -12,6 +12,74 @@ const { parseFieldMessage } = require('../utils/openrouterParser');
 // Setup multer for file uploads
 const upload = multer({ dest: path.join(__dirname, '../../uploads/') });
 
+const ALLOWED_STATUSES = ['reported', 'verified', 'responding', 'resolved'];
+const DATE_ONLY_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+
+function getNextIsoDate(dateStr) {
+  const [year, month, day] = dateStr.split('-').map(Number);
+  return new Date(Date.UTC(year, month - 1, day + 1)).toISOString().slice(0, 10);
+}
+
+function buildIncidentFilterClause(queryParams = {}) {
+  const {
+    category,
+    severity,
+    status,
+    search,
+    startDate,
+    endDate,
+    start_date,
+    end_date,
+  } = queryParams;
+
+  const clauses = [];
+  const params = [];
+
+  if (category) {
+    params.push(category);
+    clauses.push(`category = $${params.length}`);
+  }
+  if (severity) {
+    params.push(severity);
+    clauses.push(`severity = $${params.length}`);
+  }
+  if (status) {
+    params.push(status);
+    clauses.push(`status = $${params.length}`);
+  }
+
+  const trimmedSearch = typeof search === 'string' ? search.trim() : '';
+  if (trimmedSearch) {
+    params.push(`%${trimmedSearch.toLowerCase()}%`);
+    const searchParam = `$${params.length}`;
+    clauses.push(
+      `(LOWER(COALESCE(title, '')) LIKE ${searchParam} OR LOWER(COALESCE(location_name, '')) LIKE ${searchParam} OR LOWER(COALESCE(description, '')) LIKE ${searchParam})`
+    );
+  }
+
+  const rawStart = startDate || start_date;
+  const trimmedStart = typeof rawStart === 'string' ? rawStart.trim() : '';
+  if (trimmedStart) {
+    params.push(trimmedStart);
+    clauses.push(`created_at >= $${params.length}`);
+  }
+
+  const rawEnd = endDate || end_date;
+  const trimmedEnd = typeof rawEnd === 'string' ? rawEnd.trim() : '';
+  if (trimmedEnd) {
+    if (DATE_ONLY_REGEX.test(trimmedEnd)) {
+      params.push(getNextIsoDate(trimmedEnd));
+      clauses.push(`created_at < $${params.length}`);
+    } else {
+      params.push(trimmedEnd);
+      clauses.push(`created_at <= $${params.length}`);
+    }
+  }
+
+  const whereClause = clauses.length > 0 ? ` WHERE ${clauses.join(' AND ')}` : '';
+  return { whereClause, params };
+}
+
 // Validation middleware
 const validateIncident = [
   body('title').trim().notEmpty().withMessage('Title is required'),
@@ -301,22 +369,9 @@ router.get('/export/sitrep', async (req, res) => {
 // GET all incidents with filters
 router.get('/', async (req, res) => {
   try {
-    const { category, severity, status, limit = 50, offset = 0 } = req.query;
-    let query = 'SELECT * FROM incidents WHERE 1=1';
-    const params = [];
-
-    if (category) {
-      query += ' AND category = $' + (params.length + 1);
-      params.push(category);
-    }
-    if (severity) {
-      query += ' AND severity = $' + (params.length + 1);
-      params.push(severity);
-    }
-    if (status) {
-      query += ' AND status = $' + (params.length + 1);
-      params.push(status);
-    }
+    const { limit = 50, offset = 0 } = req.query;
+    const { whereClause, params } = buildIncidentFilterClause(req.query);
+    let query = `SELECT * FROM incidents${whereClause}`;
 
     query += ' ORDER BY created_at DESC LIMIT $' + (params.length + 1) + ' OFFSET $' + (params.length + 2);
     params.push(limit, offset);
@@ -549,17 +604,41 @@ router.post('/:id/responses', async (req, res) => {
 // POST Bulk status update
 router.post('/bulk/update-status', async (req, res) => {
   try {
-    const { incident_ids, new_status } = req.body;
+    const { incident_ids, new_status } = req.body || {};
 
-    if (!Array.isArray(incident_ids) || incident_ids.length === 0 || !new_status) {
-      return res.status(400).json({ error: 'Invalid request' });
+    if (!Array.isArray(incident_ids) || incident_ids.length === 0) {
+      return res.status(400).json({ error: 'At least one incident ID must be selected' });
     }
 
-    const placeholders = incident_ids.map((_, i) => `$${i + 2}`).join(', ');
+    if (typeof new_status !== 'string' || !ALLOWED_STATUSES.includes(new_status)) {
+      return res.status(400).json({
+        error: `Invalid status value. Allowed statuses: ${ALLOWED_STATUSES.join(', ')}`,
+      });
+    }
+
+    const normalizedIds = [];
+    for (const rawId of incident_ids) {
+      const numericId = Number(rawId);
+      if (!Number.isInteger(numericId) || numericId <= 0) {
+        return res.status(400).json({ error: 'All incident_ids must be valid positive integers' });
+      }
+      if (!normalizedIds.includes(numericId)) {
+        normalizedIds.push(numericId);
+      }
+    }
+
+    const placeholders = normalizedIds.map((_, i) => `$${i + 2}`).join(', ');
     const result = await pool.query(
       `UPDATE incidents SET status = $1, updated_at = CURRENT_TIMESTAMP WHERE id IN (${placeholders}) RETURNING id, status`,
-      [new_status, ...incident_ids]
+      [new_status, ...normalizedIds]
     );
+
+    for (const row of result.rows) {
+      await pool.query(
+        'INSERT INTO activity_log (incident_id, action, details) VALUES ($1, $2, $3)',
+        [row.id, 'STATUS_CHANGE', `Bulk status updated to ${new_status.toUpperCase()}`]
+      );
+    }
 
     res.json({ updated: result.rows.length, incidents: result.rows });
   } catch (err) {
@@ -608,33 +687,8 @@ router.get('/map/nearby', async (req, res) => {
 // GET export incidents to Excel
 router.get('/export/excel', async (req, res) => {
   try {
-    const { category, severity, status, start_date, end_date } = req.query;
-
-    let query = 'SELECT * FROM incidents WHERE 1=1';
-    const params = [];
-
-    if (category) {
-      query += ' AND category = $' + (params.length + 1);
-      params.push(category);
-    }
-    if (severity) {
-      query += ' AND severity = $' + (params.length + 1);
-      params.push(severity);
-    }
-    if (status) {
-      query += ' AND status = $' + (params.length + 1);
-      params.push(status);
-    }
-    if (start_date) {
-      query += ' AND created_at >= $' + (params.length + 1);
-      params.push(start_date);
-    }
-    if (end_date) {
-      query += ' AND created_at <= $' + (params.length + 1);
-      params.push(end_date);
-    }
-
-    query += ' ORDER BY created_at DESC';
+    const { whereClause, params } = buildIncidentFilterClause(req.query);
+    const query = `SELECT * FROM incidents${whereClause} ORDER BY created_at DESC`;
 
     const result = await pool.query(query, params);
     const incidents = result.rows;
@@ -710,37 +764,8 @@ router.get('/export/excel', async (req, res) => {
 // GET export incidents to PDF
 router.get('/export/pdf', async (req, res) => {
   try {
-    const { category, severity, status, start_date, end_date } = req.query;
-
-    let query = 'SELECT * FROM incidents WHERE 1=1';
-    const params = [];
-
-    if (category) {
-      query += ' AND category = $' + (params.length + 1);
-      params.push(category);
-    }
-    if (severity) {
-      query += ' AND severity = $' + (params.length + 1);
-      params.push(severity);
-    }
-    if (status) {
-      query += ' AND severity = $' + (params.length + 1);
-      params.push(severity);
-    }
-    if (status) {
-      query += ' AND status = $' + (params.length + 1);
-      params.push(status);
-    }
-    if (start_date) {
-      query += ' AND created_at >= $' + (params.length + 1);
-      params.push(start_date);
-    }
-    if (end_date) {
-      query += ' AND created_at <= $' + (params.length + 1);
-      params.push(end_date);
-    }
-
-    query += ' ORDER BY created_at DESC';
+    const { whereClause, params } = buildIncidentFilterClause(req.query);
+    const query = `SELECT * FROM incidents${whereClause} ORDER BY created_at DESC`;
 
     const result = await pool.query(query, params);
     const incidents = result.rows;
