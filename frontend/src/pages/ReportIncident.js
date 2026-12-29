@@ -92,10 +92,22 @@ function ReportIncident({ onIncidentCreated }) {
 
   const handleChange = (e) => {
     const { name, value, type } = e.target;
-    setFormData({
-      ...formData,
-      [name]: type === 'number' ? (value === '' ? 0 : parseFloat(value)) : value,
-    });
+    if (type === 'number') {
+      if (value === '') {
+        setFormData((prev) => ({ ...prev, [name]: '' }));
+        return;
+      }
+      const parsed = Number(value);
+      setFormData((prev) => ({
+        ...prev,
+        [name]: Number.isNaN(parsed) ? '' : parsed,
+      }));
+      return;
+    }
+    setFormData((prev) => ({
+      ...prev,
+      [name]: value,
+    }));
   };
 
   const handleFileChange = (e) => {
@@ -255,7 +267,10 @@ function ReportIncident({ onIncidentCreated }) {
     try {
       const formDataToSend = new FormData();
       Object.keys(formData).forEach((key) => {
-        formDataToSend.append(key, formData[key]);
+        const value = formData[key];
+        if (value !== undefined && value !== null && !(typeof value === 'number' && Number.isNaN(value))) {
+          formDataToSend.append(key, value);
+        }
       });
       if (photoFile) {
         formDataToSend.append('photo', photoFile);
