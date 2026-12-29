@@ -13,6 +13,7 @@ import {
   isClientErrorStatus,
 } from '../utils/offlineQueue';
 import { trackOutcome } from '../utils/analytics';
+import { useLanguage } from '../context/LanguageContext';
 
 const INITIAL_FORM_DATA = {
   title: '',
@@ -44,6 +45,7 @@ const SAMPLE_MESSAGES = {
 
 function ReportIncident({ onIncidentCreated }) {
   const navigate = useNavigate();
+  const { t, translate } = useLanguage();
   const [formData, setFormData] = useState(INITIAL_FORM_DATA);
   const [loading, setLoading] = useState(false);
   const [photoFile, setPhotoFile] = useState(null);
@@ -137,7 +139,13 @@ function ReportIncident({ onIncidentCreated }) {
         translated: parsed.translated_summary || null,
       });
       setParseNotice(
-        `Auto-extracted (${parsed.detected_language || 'English'}): ${parsed.category.toUpperCase()} (${parsed.severity.toUpperCase()}) • ${parsed.location_name} • ${parsed.affected_people} affected.`
+        translate('report.parseSuccess', {
+          language: parsed.detected_language || 'English',
+          category: (t.common.categories[parsed.category] || parsed.category).toUpperCase(),
+          severity: (t.common.severities[parsed.severity] || parsed.severity).toUpperCase(),
+          location: parsed.location_name,
+          affected: parsed.affected_people,
+        })
       );
       trackOutcome('whatsapp_parsed', {
         metadata: {
@@ -149,7 +157,7 @@ function ReportIncident({ onIncidentCreated }) {
       });
     } catch (error) {
       console.error('Parse error:', error);
-      setParseNotice('Could not reach parser API — you can still fill the form offline.');
+      setParseNotice(translate('report.parseError'));
     } finally {
       setParsing(false);
     }
@@ -247,7 +255,7 @@ function ReportIncident({ onIncidentCreated }) {
     setSubmitAlert(null);
 
     if (effectivelyOffline) {
-      saveCurrentReportOffline('Saved to Offline Queue! It will auto-sync as soon as connectivity is restored.');
+      saveCurrentReportOffline(translate('report.savedOfflineHeadline'));
       setLoading(false);
       return;
     }
@@ -286,21 +294,21 @@ function ReportIncident({ onIncidentCreated }) {
       if (isClientErrorStatus(response.status)) {
         setSubmitAlert({
           type: 'validation',
-          title: `Could not submit report. Please fix the following: ${parsedError.summary}.`,
+          title: translate('report.validationAlertTitle', { summary: parsedError.summary }),
           messages: parsedError.messages,
-          note: 'Note: This report was not queued offline. Please resolve the validation errors above and try again.',
+          note: translate('report.validationAlertNote'),
         });
       } else {
         setSubmitAlert({
           type: 'server',
-          title: `Server error (HTTP ${response.status}): ${parsedError.summary}`,
+          title: translate('report.serverAlertTitle', { status: response.status, summary: parsedError.summary }),
           messages: parsedError.messages,
-          note: 'Your form entries are still intact. You can retry submitting now or save this report offline.',
+          note: translate('report.serverAlertNote'),
         });
       }
     } catch (error) {
       console.error('Network error — queuing offline:', error);
-      saveCurrentReportOffline('Network unreachable — report safely queued offline and will sync automatically.');
+      saveCurrentReportOffline(translate('report.networkUnreachableHeadline'));
     } finally {
       setLoading(false);
     }
@@ -314,11 +322,11 @@ function ReportIncident({ onIncidentCreated }) {
   return (
     <div className="report-incident">
       <div className="report-top-row">
-        <h1>Report New Crisis Incident</h1>
+        <h1>{translate('report.pageTitle')}</h1>
         <div className="connectivity-controls">
           <span className={`conn-badge ${effectivelyOffline ? 'offline' : 'online'}`}>
             {effectivelyOffline ? <FiWifiOff /> : <FiWifi />}
-            {effectivelyOffline ? 'Offline Queue Mode' : 'Online — Live Sync'}
+            {effectivelyOffline ? translate('report.offlineModeBadge') : translate('report.onlineModeBadge')}
           </span>
           <label className="offline-sim-toggle">
             <input
@@ -326,19 +334,21 @@ function ReportIncident({ onIncidentCreated }) {
               checked={simulateOffline}
               onChange={(e) => setSimulateOffline(e.target.checked)}
             />
-            Simulate Offline
+            {translate('report.simulateOffline')}
           </label>
         </div>
       </div>
 
       {/* Offline Queue Banner */}
       {queuedReports.length > 0 && (
-        <section className="offline-queue-banner" aria-label="Offline Queue">
+        <section className="offline-queue-banner" aria-label={translate('report.offlineQueueAria')}>
           <div className="offline-queue-header">
             <div className="offline-queue-title">
               <span className="queue-status-dot" aria-hidden="true" />
               <strong>
-                {queuedReports.length} Report{queuedReports.length > 1 ? 's' : ''} Queued Offline
+                {queuedReports.length === 1
+                  ? translate('report.queuedSingle', { count: queuedReports.length })
+                  : translate('report.queuedPlural', { count: queuedReports.length })}
               </strong>
             </div>
             <button
@@ -347,7 +357,7 @@ function ReportIncident({ onIncidentCreated }) {
               disabled={effectivelyOffline || syncing}
               onClick={handleSyncNow}
             >
-              <FiRefreshCw /> {syncing ? 'Syncing...' : 'Sync Queue Now'}
+              <FiRefreshCw /> {syncing ? translate('report.syncingBtn') : translate('report.syncQueueBtn')}
             </button>
           </div>
           <div className="offline-queue-list">
@@ -356,24 +366,24 @@ function ReportIncident({ onIncidentCreated }) {
               const isClientError = isClientErrorStatus(item._last_status);
               const itemKey = item._local_id || `queued-${idx}`;
               const statusLabel = isClientError
-                ? `Needs fix: ${item._last_error}`
+                ? translate('report.needsFixStatus', { error: item._last_error })
                 : item._last_status
-                  ? `Sync failed (HTTP ${item._last_status}): ${item._last_error}`
-                  : `Sync failed: ${item._last_error}`;
+                  ? translate('report.syncFailedWithHttp', { status: item._last_status, error: item._last_error })
+                  : translate('report.syncFailed', { error: item._last_error });
 
               return (
                 <div className="offline-queue-item" key={itemKey}>
                   <div className="offline-queue-item-info">
                     <span className="offline-queue-item-title">
-                      {item.title || 'Untitled Incident'}
+                      {item.title || translate('report.untitledIncident')}
                     </span>
                     {hasError ? (
                       <span className="queue-error-tag">{statusLabel}</span>
                     ) : (
                       <span className="queue-waiting-text">
                         {item._had_photo
-                          ? 'Saved offline without photo · Waiting to sync'
-                          : 'Waiting to sync'}
+                          ? translate('report.savedOfflineNoPhoto')
+                          : translate('report.waitingToSync')}
                       </span>
                     )}
                   </div>
@@ -383,14 +393,14 @@ function ReportIncident({ onIncidentCreated }) {
                       className="btn-queue-edit"
                       onClick={() => handleLoadQueuedReport(item)}
                     >
-                      Load to Edit
+                      {translate('report.loadToEdit')}
                     </button>
                     <button
                       type="button"
                       className="btn-queue-remove"
                       onClick={() => handleRemoveQueuedReport(item._local_id)}
                     >
-                      Remove
+                      {translate('report.remove')}
                     </button>
                   </div>
                 </div>
@@ -404,18 +414,22 @@ function ReportIncident({ onIncidentCreated }) {
       <div className="whatsapp-ingest-card">
         <div className="ingest-header">
           <div>
-            <h3><FiMessageSquare /> AI Multilingual WhatsApp / SMS Quick-Ingest ("Paste-to-Pin")</h3>
-            <p>Paste a field alert in <strong>English, IsiNdebele, or ChiShona</strong> — powered by OpenRouter AI with automatic offline fallback.</p>
+            <h3><FiMessageSquare /> {translate('report.whatsappTitle')}</h3>
+            <p>
+              {translate('report.whatsappSubtitlePrefix')}
+              <strong>{translate('report.whatsappLanguages')}</strong>
+              {translate('report.whatsappSubtitleSuffix')}
+            </p>
           </div>
           <div className="sample-wa-group">
             <button type="button" className="btn-sample-wa" onClick={() => setRawMessage(SAMPLE_MESSAGES.en)}>
-              Sample (English)
+              {translate('report.sampleEn')}
             </button>
             <button type="button" className="btn-sample-wa" onClick={() => setRawMessage(SAMPLE_MESSAGES.nd)}>
-              Sample (IsiNdebele)
+              {translate('report.sampleNd')}
             </button>
             <button type="button" className="btn-sample-wa" onClick={() => setRawMessage(SAMPLE_MESSAGES.sn)}>
-              Sample (ChiShona)
+              {translate('report.sampleSn')}
             </button>
           </div>
         </div>
@@ -424,7 +438,7 @@ function ReportIncident({ onIncidentCreated }) {
             rows="2"
             value={rawMessage}
             onChange={(e) => setRawMessage(e.target.value)}
-            placeholder="Paste field alert in English, IsiNdebele, or ChiShona (e.g., PHUTHUMA: Impophoma zamanzi eKhami River...)"
+            placeholder={translate('report.whatsappPlaceholder')}
           />
           <button
             type="button"
@@ -432,7 +446,7 @@ function ReportIncident({ onIncidentCreated }) {
             disabled={parsing || !rawMessage.trim()}
             onClick={handleParseWhatsApp}
           >
-            {parsing ? 'Parsing...' : 'Parse & Auto-Fill Form'}
+            {parsing ? translate('report.parsingBtn') : translate('report.parseBtn')}
           </button>
         </div>
         {parseNotice && (
@@ -444,8 +458,8 @@ function ReportIncident({ onIncidentCreated }) {
                   <span className="parse-pill lang">{parseMeta.language}</span>
                   <span className={`parse-pill ${parseMeta.engine === 'openrouter_ai' ? 'ai' : 'fallback'}`}>
                     {parseMeta.engine === 'openrouter_ai'
-                      ? `OpenRouter AI (${parseMeta.model || 'free'})`
-                      : 'Offline Multilingual Engine'}
+                      ? translate('portal.engineOpenRouter', { model: parseMeta.model || 'free' })
+                      : translate('report.engineOffline')}
                   </span>
                 </div>
               )}
@@ -456,71 +470,71 @@ function ReportIncident({ onIncidentCreated }) {
 
       <form onSubmit={handleSubmit} className="report-form">
         <div className="form-group">
-          <label>Incident Title *</label>
+          <label>{translate('report.titleLabel')}</label>
           <input
             type="text"
             name="title"
             value={formData.title}
             onChange={handleChange}
-            placeholder="Brief description of the incident"
+            placeholder={translate('report.titlePlaceholder')}
             required
           />
         </div>
 
         <div className="form-row">
           <div className="form-group">
-            <label>Category *</label>
+            <label>{translate('report.categoryLabel')}</label>
             <select name="category" value={formData.category} onChange={handleChange} required>
-              <option value="flood">Flood</option>
-              <option value="earthquake">Earthquake</option>
-              <option value="fire">Fire</option>
-              <option value="conflict">Conflict</option>
-              <option value="displacement">Displacement</option>
-              <option value="disease">Disease</option>
-              <option value="infrastructure">Infrastructure</option>
-              <option value="other">Other</option>
+              <option value="flood">{translate('common.categories.flood')}</option>
+              <option value="earthquake">{translate('common.categories.earthquake')}</option>
+              <option value="fire">{translate('common.categories.fire')}</option>
+              <option value="conflict">{translate('common.categories.conflict')}</option>
+              <option value="displacement">{translate('common.categories.displacement')}</option>
+              <option value="disease">{translate('common.categories.disease')}</option>
+              <option value="infrastructure">{translate('common.categories.infrastructure')}</option>
+              <option value="other">{translate('common.categories.other')}</option>
             </select>
           </div>
 
           <div className="form-group">
-            <label>Severity *</label>
+            <label>{translate('report.severityLabel')}</label>
             <select name="severity" value={formData.severity} onChange={handleChange} required>
-              <option value="low">Low</option>
-              <option value="medium">Medium</option>
-              <option value="high">High</option>
-              <option value="critical">Critical</option>
+              <option value="low">{translate('common.severities.low')}</option>
+              <option value="medium">{translate('common.severities.medium')}</option>
+              <option value="high">{translate('common.severities.high')}</option>
+              <option value="critical">{translate('common.severities.critical')}</option>
             </select>
           </div>
         </div>
 
         <div className="form-group">
-          <label>Description</label>
+          <label>{translate('report.descriptionLabel')}</label>
           <textarea
             name="description"
             value={formData.description}
             onChange={handleChange}
-            placeholder="Provide detailed information about the incident"
+            placeholder={translate('report.descriptionPlaceholder')}
             rows="4"
           />
         </div>
 
         <div className="form-group">
-          <label>Location Name *</label>
+          <label>{translate('report.locationNameLabel')}</label>
           <input
             type="text"
             name="location_name"
             value={formData.location_name}
             onChange={handleChange}
-            placeholder="e.g., Cowdray Park, Bulawayo"
+            placeholder={translate('report.locationNamePlaceholder')}
             required
           />
         </div>
 
         <div className="location-section">
-          <h3><FiMapPin /> Location Coordinates</h3>
+          <h3><FiMapPin /> {translate('report.locationCoordsHeading')}</h3>
           <div className="form-row">
             <div className="form-group">
-              <label>Latitude *</label>
+              <label>{translate('report.latitudeLabel')}</label>
               <input
                 type="number"
                 name="latitude"
@@ -531,7 +545,7 @@ function ReportIncident({ onIncidentCreated }) {
               />
             </div>
             <div className="form-group">
-              <label>Longitude *</label>
+              <label>{translate('report.longitudeLabel')}</label>
               <input
                 type="number"
                 name="longitude"
@@ -544,10 +558,10 @@ function ReportIncident({ onIncidentCreated }) {
           </div>
           <div className="location-buttons">
             <button type="button" className="btn-secondary" onClick={handleGetLocation}>
-              Get Current Location
+              {translate('report.getCurrentLocationBtn')}
             </button>
             <button type="button" className="btn-secondary" onClick={() => setShowMap(!showMap)}>
-              {showMap ? 'Hide Map' : 'Select on Map'}
+              {showMap ? translate('report.hideMapBtn') : translate('report.selectOnMapBtn')}
             </button>
           </div>
 
@@ -559,7 +573,7 @@ function ReportIncident({ onIncidentCreated }) {
                 showLocationSelector={true}
               />
               <div className="map-instructions">
-                Click on the map to select the exact location of the incident
+                {translate('report.mapInstructions')}
               </div>
             </div>
           )}
@@ -567,10 +581,10 @@ function ReportIncident({ onIncidentCreated }) {
 
         {/* SADD Humanitarian Impact Section */}
         <div className="sadd-section">
-          <h3><FiUsers /> Affected Population & SADD Breakdown (UN / Donor Standard)</h3>
+          <h3><FiUsers /> {translate('report.saddHeading')}</h3>
           <div className="form-row">
             <div className="form-group">
-              <label>Total Affected</label>
+              <label>{translate('report.totalAffectedLabel')}</label>
               <input
                 type="number"
                 min="0"
@@ -580,7 +594,7 @@ function ReportIncident({ onIncidentCreated }) {
               />
             </div>
             <div className="form-group">
-              <label>Women</label>
+              <label>{translate('report.womenLabel')}</label>
               <input
                 type="number"
                 min="0"
@@ -590,7 +604,7 @@ function ReportIncident({ onIncidentCreated }) {
               />
             </div>
             <div className="form-group">
-              <label>Children (&lt;18)</label>
+              <label>{translate('report.childrenLabel')}</label>
               <input
                 type="number"
                 min="0"
@@ -600,7 +614,7 @@ function ReportIncident({ onIncidentCreated }) {
               />
             </div>
             <div className="form-group">
-              <label>Elderly (60+)</label>
+              <label>{translate('report.elderlyLabel')}</label>
               <input
                 type="number"
                 min="0"
@@ -610,7 +624,7 @@ function ReportIncident({ onIncidentCreated }) {
               />
             </div>
             <div className="form-group">
-              <label>Persons w/ Disabilities</label>
+              <label>{translate('report.disabilitiesLabel')}</label>
               <input
                 type="number"
                 min="0"
@@ -621,53 +635,53 @@ function ReportIncident({ onIncidentCreated }) {
             </div>
           </div>
           <div className="form-group" style={{ marginTop: '12px' }}>
-            <label>Estimated Damage</label>
+            <label>{translate('report.estimatedDamageLabel')}</label>
             <input
               type="text"
               name="estimated_damage"
               value={formData.estimated_damage}
               onChange={handleChange}
-              placeholder="e.g., $45,000 — Moderate structural damage"
+              placeholder={translate('report.estimatedDamagePlaceholder')}
             />
           </div>
         </div>
 
         <div className="reporter-section">
-          <h3><FiUser /> Reporter Information</h3>
+          <h3><FiUser /> {translate('report.reporterHeading')}</h3>
 
           <div className="form-group">
-            <label>Reporter Type *</label>
+            <label>{translate('report.reporterTypeLabel')}</label>
             <select name="reporter_type" value={formData.reporter_type} onChange={handleChange} required>
-              <option value="individual">Individual Citizen</option>
-              <option value="organization">Organization/NGO</option>
-              <option value="emergency">Emergency Services</option>
-              <option value="government">Government Official</option>
-              <option value="media">Media</option>
-              <option value="other">Other</option>
+              <option value="individual">{translate('common.reporterTypes.individual')}</option>
+              <option value="organization">{translate('common.reporterTypes.organization')}</option>
+              <option value="emergency">{translate('common.reporterTypes.emergency')}</option>
+              <option value="government">{translate('common.reporterTypes.government')}</option>
+              <option value="media">{translate('common.reporterTypes.media')}</option>
+              <option value="other">{translate('common.reporterTypes.other')}</option>
             </select>
           </div>
 
           <div className="form-row">
             <div className="form-group">
-              <label>Reported By *</label>
+              <label>{translate('report.reportedByLabel')}</label>
               <input
                 type="text"
                 name="reported_by"
                 value={formData.reported_by}
                 onChange={handleChange}
-                placeholder="Your full name"
+                placeholder={translate('report.reportedByPlaceholder')}
                 required
               />
             </div>
             {(formData.reporter_type === 'organization' || formData.reporter_type === 'emergency' || formData.reporter_type === 'government') && (
               <div className="form-group">
-                <label>Organization</label>
+                <label>{translate('report.organizationLabel')}</label>
                 <input
                   type="text"
                   name="reporter_organization"
                   value={formData.reporter_organization}
                   onChange={handleChange}
-                  placeholder="Organization name"
+                  placeholder={translate('report.organizationPlaceholder')}
                 />
               </div>
             )}
@@ -675,30 +689,30 @@ function ReportIncident({ onIncidentCreated }) {
 
           <div className="form-row">
             <div className="form-group">
-              <label><FiPhone /> Contact Number</label>
+              <label><FiPhone /> {translate('report.contactNumberLabel')}</label>
               <input
                 type="tel"
                 name="reporter_contact"
                 value={formData.reporter_contact}
                 onChange={handleChange}
-                placeholder="+263 77 XXX XXXX"
+                placeholder={translate('report.contactNumberPlaceholder')}
               />
             </div>
             <div className="form-group">
-              <label><FiMail /> Email</label>
+              <label><FiMail /> {translate('report.emailLabel')}</label>
               <input
                 type="email"
                 name="reporter_email"
                 value={formData.reporter_email}
                 onChange={handleChange}
-                placeholder="your.email@example.com"
+                placeholder={translate('report.emailPlaceholder')}
               />
             </div>
           </div>
         </div>
 
         <div className="form-group">
-          <label>Photo (Optional)</label>
+          <label>{translate('report.photoLabel')}</label>
           <input type="file" onChange={handleFileChange} accept="image/*" />
         </div>
 
@@ -720,7 +734,7 @@ function ReportIncident({ onIncidentCreated }) {
             )}
             {submitAlert.photoWarning && (
               <p className="submit-alert-note submit-alert-photo-warning">
-                Photo not saved offline: Offline storage saves text fields only. Please re-attach your photo when you are back online.
+                {translate('report.photoNotSavedWarning')}
               </p>
             )}
             {submitAlert.type === 'server' && (
@@ -731,19 +745,17 @@ function ReportIncident({ onIncidentCreated }) {
                   disabled={loading}
                   onClick={submitReport}
                 >
-                  Retry Submit
+                  {translate('report.retrySubmitBtn')}
                 </button>
                 <button
                   type="button"
                   className="btn-alert-offline"
                   disabled={loading}
                   onClick={() =>
-                    saveCurrentReportOffline(
-                      'Saved to Offline Queue! It will auto-sync as soon as the server is available.'
-                    )
+                    saveCurrentReportOffline(translate('report.savedOfflineServerHeadline'))
                   }
                 >
-                  Save Offline Instead
+                  {translate('report.saveOfflineInsteadBtn')}
                 </button>
               </div>
             )}
@@ -753,13 +765,13 @@ function ReportIncident({ onIncidentCreated }) {
         <div className="form-actions">
           <button type="submit" className="btn-primary" disabled={loading}>
             {loading
-              ? 'Submitting...'
+              ? translate('report.submittingBtn')
               : effectivelyOffline
-                ? 'Save to Offline Queue'
-                : 'Submit Report'}
+                ? translate('report.saveOfflineBtn')
+                : translate('report.submitReportBtn')}
           </button>
           <button type="button" className="btn-secondary" onClick={() => navigate('/incidents')}>
-            Cancel
+            {translate('common.cancel')}
           </button>
         </div>
       </form>

@@ -1,107 +1,58 @@
-import React, { createContext, useContext, useState, useCallback } from 'react';
+import React, { createContext, useContext, useState, useCallback, useEffect } from 'react';
 import { trackOutcome } from '../utils/analytics';
+import en from '../locales/en';
+import nd from '../locales/nd';
+import sn from '../locales/sn';
 
 const LANG_STORAGE_KEY = 'crisis_preferred_lang_v1';
 const GATE_COMPLETED_KEY = 'crisis_lang_gate_done_v1';
 
 export const TRANSLATIONS = {
-  en: {
-    code: 'en',
-    label: 'English',
-    shortLabel: 'EN',
-    tagline: 'Emergency Reporting & Coordination',
-    portalBadge: 'AI Multilingual Emergency Portal',
-    portalWelcomeTitle: 'Choose Your Preferred Language',
-    portalWelcomeSub: 'Select your language to access the Crisis Mapping platform or report an emergency directly through our AI Assistant.',
-    enterAppBtn: 'Enter Crisis Mapping App →',
-    askAiHeading: 'Or Chat / Report Directly via AI Assistant',
-    aiPlaceholder: 'Describe an emergency or ask about active alerts in English...',
-    sendBtn: 'Send',
-    sendingBtn: 'Thinking...',
-    quickAskStatus: 'What active emergencies are happening right now?',
-    quickSampleReport: 'URGENT: Flash flood at Khami bridge, 35 families stranded with 18 children!',
-    draftDetectedTitle: 'Structured Emergency Draft Ready',
-    submitDraftBtn: 'Submit Emergency Report to EOC',
-    submittingDraftBtn: 'Submitting...',
-    draftSubmittedMsg: 'Emergency report submitted! Opening incident list...',
-    navDashboard: 'Dashboard',
-    navMap: 'Map',
-    nav3W: '3W & SitRep',
-    navForecast: 'Growth Forecast',
-    navIncidents: 'Incidents',
-    navAdmin: 'Admin',
-    navContacts: 'Contacts',
-    navReport: 'Report',
-    navContact: 'Contact',
-    navAiPortal: 'AI Portal',
-    rolePublic: 'Public (Redacted)',
-    roleEoc: 'EOC Commander',
-  },
-  nd: {
-    code: 'nd',
-    label: 'IsiNdebele',
-    shortLabel: 'ND',
-    tagline: 'Ukubika Izehlakalo Zesimo Esiphuthumayo',
-    portalBadge: 'Isango le-AI lezimo Eziphuthumayo',
-    portalWelcomeTitle: 'Khetha Ulimi Oluncamelayo',
-    portalWelcomeSub: 'Khetha ulimi lwakho ukuze ungene kuhlelo lwe-Crisis Mapping kumbe ubike ingozi masinyane ngomsizi wethu we-AI.',
-    enterAppBtn: 'Ngena Kuhlelo Lwe-Crisis Mapping →',
-    askAiHeading: 'Kumbe Khuluma / Bika NgoMsizi we-AI Khathesi',
-    aiPlaceholder: 'Chaza ingozi eyenzakalayo kumbe ubuze ngezigameko ngesiNdebele...',
-    sendBtn: 'Thumela',
-    sendingBtn: 'Iacabanga...',
-    quickAskStatus: 'Yiziphi izehlakalo eziphuthumayo ezikhona khathesi?',
-    quickSampleReport: 'PHUTHUMA: Impophoma zamanzi eKhami River zivale ibholoho, imuli ezingu-40 labantwana abangu-22 bavalelwe!',
-    draftDetectedTitle: 'Umbiko Wesimo Esiphuthumayo Usulungile',
-    submitDraftBtn: 'Thumela Umbiko Ku-EOC Manje',
-    submittingDraftBtn: 'Iyathumela...',
-    draftSubmittedMsg: 'Umbiko uthunyelwe! Ivula uhlu lwezehlakalo...',
-    navDashboard: 'Ideshibhodi',
-    navMap: 'Imephu',
-    nav3W: '3W & SitRep',
-    navForecast: 'Ukukhula Kwabantu',
-    navIncidents: 'Izehlakalo',
-    navAdmin: 'Abaphathi',
-    navContacts: 'Abathintwayo',
-    navReport: 'Bika Ingozi',
-    navContact: 'Thintana',
-    navAiPortal: 'Isango le-AI',
-    rolePublic: 'Umphakathi (Kufihliwe)',
-    roleEoc: 'Umholi we-EOC',
-  },
-  sn: {
-    code: 'sn',
-    label: 'ChiShona',
-    shortLabel: 'SN',
-    tagline: "Kumhan'ara Njodzi Nekubatsirana",
-    portalBadge: ' Gedhi re-AI reNjodzi Nekukurumidza',
-    portalWelcomeTitle: 'Sarudza Mutauro Waunoda Kushandisa',
-    portalWelcomeSub: 'Sarudza mutauro wako kuti upinde muCrisis Mapping kana kumhan’ara njodzi ipapo ipapo kuburikidza neMubatsiri we-AI.',
-    enterAppBtn: 'Pinda MuCrisis Mapping →',
-    askAiHeading: 'Kana Taura / Mhan’ara Njodzi neMubatsiri we-AI',
-    aiPlaceholder: 'Tsanangura njodzi iri kuitika kana kubvunza mamiriro ezvinhu neChiShona...',
-    sendBtn: 'Tumira',
-    sendingBtn: 'Kufunga...',
-    quickAskStatus: 'Ndedzipi njodzi dziri kuitika parizvino?',
-    quickSampleReport: 'CHIMBI CHIMBI: Mvura yakawanda yaputsa pombi kuCowdray Park, vanhu 300 nevana 70 havana mvura yakachena!',
-    draftDetectedTitle: 'Chiziviso Chekukurumidza Chagadzirirwa',
-    submitDraftBtn: 'Tumira Chiziviso Ku-EOC Ikozvino',
-    submittingDraftBtn: 'Kutumira...',
-    draftSubmittedMsg: 'Chiziviso chatumirwa! Kuvhura rondedzero yenjodzi...',
-    navDashboard: 'Dheshibhodhi',
-    navMap: 'Mepu',
-    nav3W: '3W & SitRep',
-    navForecast: 'Huwandu & Fungidziro',
-    navIncidents: 'Njodzi',
-    navAdmin: 'Vatungamiri',
-    navContacts: 'Nhare/ero',
-    navReport: 'Mhan’ara',
-    navContact: 'Bata Nesu',
-    navAiPortal: 'AI Portal',
-    rolePublic: 'Veruzhinji (Yakadzivirirwa)',
-    roleEoc: 'Mutungamiri we-EOC',
-  },
+  en,
+  nd,
+  sn,
 };
+
+function resolvePath(obj, key) {
+  if (!obj || typeof key !== 'string' || !key) return undefined;
+  if (Object.prototype.hasOwnProperty.call(obj, key)) {
+    return obj[key];
+  }
+  const parts = key.split('.');
+  let current = obj;
+  for (let i = 0; i < parts.length; i += 1) {
+    if (current && typeof current === 'object' && Object.prototype.hasOwnProperty.call(current, parts[i])) {
+      current = current[parts[i]];
+    } else {
+      return undefined;
+    }
+  }
+  return current;
+}
+
+function interpolate(template, params) {
+  if (!params || typeof template !== 'string') return template;
+  return template.replace(/\{(\w+)\}/g, (match, name) => {
+    if (Object.prototype.hasOwnProperty.call(params, name) && params[name] !== undefined && params[name] !== null) {
+      return String(params[name]);
+    }
+    return match;
+  });
+}
+
+export function translateKey(langCode, key, params) {
+  const activeDict = TRANSLATIONS[langCode] || TRANSLATIONS.en;
+  let value = resolvePath(activeDict, key);
+  if (typeof value !== 'string' || value.length === 0) {
+    value = resolvePath(TRANSLATIONS.en, key);
+  }
+  if (typeof value !== 'string') {
+    return key;
+  }
+  return interpolate(value, params);
+}
+
+const defaultTranslate = (key, params) => translateKey('en', key, params);
 
 const LanguageContext = createContext(null);
 
@@ -114,6 +65,12 @@ export function LanguageProvider({ children }) {
   const [isPortalOpen, setIsPortalOpen] = useState(() => {
     return localStorage.getItem(GATE_COMPLETED_KEY) !== 'true';
   });
+
+  useEffect(() => {
+    if (typeof document !== 'undefined' && document.documentElement) {
+      document.documentElement.lang = language;
+    }
+  }, [language]);
 
   const selectLanguage = useCallback((langCode) => {
     if (!TRANSLATIONS[langCode]) return;
@@ -140,6 +97,11 @@ export function LanguageProvider({ children }) {
 
   const t = TRANSLATIONS[language] || TRANSLATIONS.en;
 
+  const translate = useCallback(
+    (key, params) => translateKey(language, key, params),
+    [language]
+  );
+
   return (
     <LanguageContext.Provider
       value={{
@@ -150,6 +112,7 @@ export function LanguageProvider({ children }) {
         closePortal,
         completeGateAndEnter,
         t,
+        translate,
       }}
     >
       {children}
@@ -168,6 +131,7 @@ export function useLanguage() {
       closePortal: () => {},
       completeGateAndEnter: () => {},
       t: TRANSLATIONS.en,
+      translate: defaultTranslate,
     };
   }
   return ctx;

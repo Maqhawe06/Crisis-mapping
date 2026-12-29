@@ -126,6 +126,41 @@
   border-color: rgba(255, 255, 255, 0.4);
 }
 
+.lang-switcher {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  border-radius: 6px;
+  overflow: hidden;
+  background: rgba(0, 0, 0, 0.18);
+}
+
+.lang-switch-btn {
+  background: transparent;
+  border: none;
+  color: rgba(255, 255, 255, 0.9);
+  font-size: 12px;
+  font-weight: 700;
+  padding: 6px 8px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+  line-height: 1.2;
+}
+
+.lang-switch-btn + .lang-switch-btn {
+  border-left: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+.lang-switch-btn:hover {
+  background: rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+}
+
+.lang-switch-btn.active {
+  background: #ffffff;
+  color: #c0392b;
+}
+
 .lang-portal-btn {
   border: 1px solid rgba(255, 255, 255, 0.55);
   background: rgba(255, 255, 255, 0.16);

@@ -3,12 +3,14 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { MapContainer, TileLayer, Marker, Circle } from 'react-leaflet';
 import './IncidentDetail.css';
 import { FiArrowLeft, FiEdit2, FiTrash2, FiSend, FiCheckCircle, FiAlertCircle, FiUsers } from 'react-icons/fi';
+import { useLanguage } from '../context/LanguageContext';
 
 const STATUS_STEPS = ['reported', 'verified', 'responding', 'resolved'];
 
 function IncidentDetail({ role = 'eoc' }) {
   const { id } = useParams();
   const navigate = useNavigate();
+  const { t, translate } = useLanguage();
   const [incident, setIncident] = useState(null);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
@@ -70,10 +72,10 @@ function IncidentDetail({ role = 'eoc' }) {
       if (!response.ok) throw new Error('Update failed');
       await fetchIncident();
       setIsEditing(false);
-      showToast('Incident details updated.');
+      showToast(translate('detail.updatedToast'));
     } catch (error) {
       console.error('Error updating incident:', error);
-      showToast('Failed to update incident.', 'error');
+      showToast(translate('detail.updateFailedToast'), 'error');
     }
   };
 
@@ -88,10 +90,14 @@ function IncidentDetail({ role = 'eoc' }) {
       });
       if (!response.ok) throw new Error('Status update failed');
       await fetchIncident();
-      showToast(`Status transitioned to ${nextStatus.toUpperCase()}.`);
+      showToast(
+        translate('detail.statusChangedToast', {
+          status: (t.common.statuses[nextStatus] || nextStatus).toUpperCase(),
+        })
+      );
     } catch (error) {
       console.error('Error updating status:', error);
-      showToast('Could not update status.', 'error');
+      showToast(translate('detail.statusFailedToast'), 'error');
     } finally {
       setStatusUpdating(false);
     }
@@ -116,17 +122,17 @@ function IncidentDetail({ role = 'eoc' }) {
         notes: '',
       });
       await fetchIncident();
-      showToast('Responder unit dispatched and logged.');
+      showToast(translate('detail.dispatchedToast'));
     } catch (error) {
       console.error('Error dispatching responder:', error);
-      showToast('Failed to dispatch responder.', 'error');
+      showToast(translate('detail.dispatchFailedToast'), 'error');
     } finally {
       setDispatching(false);
     }
   };
 
   const handleDelete = async () => {
-    if (window.confirm('Are you sure you want to delete this incident?')) {
+    if (window.confirm(translate('detail.confirmDelete'))) {
       try {
         await fetch(`/api/incidents/${id}`, { method: 'DELETE' });
         navigate('/incidents');
@@ -136,21 +142,25 @@ function IncidentDetail({ role = 'eoc' }) {
     }
   };
 
-  if (loading) return <div className="loading">Loading incident dossier...</div>;
+  if (loading) return <div className="loading">{translate('detail.loading')}</div>;
 
   if (notFound || !incident) {
     return (
       <div className="incident-detail">
         <button className="back-btn" onClick={() => navigate('/incidents')}>
-          <FiArrowLeft /> Back to Incidents
+          <FiArrowLeft /> {translate('detail.backToIncidents')}
         </button>
         <div className="not-found-card">
           <FiAlertCircle className="not-found-icon" />
-          <h1>Incident Not Found</h1>
-          <p>No crisis incident exists with ID <strong>#{id}</strong>. It may have been removed or the link is invalid.</p>
+          <h1>{translate('detail.notFoundTitle')}</h1>
+          <p>
+            {translate('detail.notFoundPrefix')}
+            <strong>#{id}</strong>
+            {translate('detail.notFoundSuffix')}
+          </p>
           <div className="not-found-actions">
-            <button className="btn-primary" onClick={() => navigate('/incidents')}>Browse All Incidents</button>
-            <button className="btn-secondary" onClick={() => navigate('/map')}>Open Crisis Map</button>
+            <button className="btn-primary" onClick={() => navigate('/incidents')}>{translate('detail.browseAllBtn')}</button>
+            <button className="btn-secondary" onClick={() => navigate('/map')}>{translate('detail.openCrisisMapBtn')}</button>
           </div>
         </div>
       </div>
@@ -163,7 +173,7 @@ function IncidentDetail({ role = 'eoc' }) {
   return (
     <div className="incident-detail">
       <button className="back-btn" onClick={() => navigate('/incidents')}>
-        <FiArrowLeft /> Back to Incidents
+        <FiArrowLeft /> {translate('detail.backToIncidents')}
       </button>
 
       {feedback && (
@@ -175,9 +185,9 @@ function IncidentDetail({ role = 'eoc' }) {
       <div className="detail-header">
         <div className="detail-title-group">
           <div className="detail-badges">
-            <span className={`pill sev-${incident.severity}`}>{incident.severity}</span>
-            <span className={`pill status-${incident.status}`}>{incident.status}</span>
-            <span className="pill cat">{incident.category}</span>
+            <span className={`pill sev-${incident.severity}`}>{t.common.severities[incident.severity] || incident.severity}</span>
+            <span className={`pill status-${incident.status}`}>{t.common.statuses[incident.status] || incident.status}</span>
+            <span className="pill cat">{t.common.categories[incident.category] || incident.category}</span>
           </div>
           <h1>{incident.title}</h1>
           <p className="location">{incident.location_name}</p>
@@ -186,10 +196,10 @@ function IncidentDetail({ role = 'eoc' }) {
           {!isEditing && (
             <>
               <button className="btn-secondary" onClick={() => setIsEditing(true)}>
-                <FiEdit2 /> Edit
+                <FiEdit2 /> {translate('common.edit')}
               </button>
               <button className="btn-danger" onClick={handleDelete}>
-                <FiTrash2 /> Delete
+                <FiTrash2 /> {translate('common.delete')}
               </button>
             </>
           )}
@@ -199,7 +209,7 @@ function IncidentDetail({ role = 'eoc' }) {
       {/* One-Click Status Workflow */}
       {!isEditing && (
         <div className="workflow-bar">
-          <span className="workflow-label">Response Pipeline:</span>
+          <span className="workflow-label">{translate('detail.responsePipeline')}</span>
           <div className="workflow-steps">
             {STATUS_STEPS.map((step, idx) => (
               <button
@@ -210,7 +220,7 @@ function IncidentDetail({ role = 'eoc' }) {
                 className={`workflow-step ${idx <= currentStepIdx ? 'completed' : ''} ${step === incident.status ? 'current' : ''}`}
               >
                 <span className="step-num">{idx + 1}</span>
-                {step.charAt(0).toUpperCase() + step.slice(1)}
+                {t.common.statuses[step] || step}
               </button>
             ))}
           </div>
@@ -220,7 +230,7 @@ function IncidentDetail({ role = 'eoc' }) {
       {isEditing ? (
         <div className="edit-form">
           <div className="form-group">
-            <label>Title</label>
+            <label>{translate('detail.editTitleLabel')}</label>
             <input
               value={formData.title || ''}
               onChange={(e) => setFormData({ ...formData, title: e.target.value })}
@@ -228,39 +238,39 @@ function IncidentDetail({ role = 'eoc' }) {
           </div>
           <div className="form-row">
             <div className="form-group">
-              <label>Category</label>
+              <label>{translate('detail.editCategoryLabel')}</label>
               <select value={formData.category || 'other'} onChange={(e) => setFormData({ ...formData, category: e.target.value })}>
-                <option value="flood">Flood</option>
-                <option value="earthquake">Earthquake</option>
-                <option value="fire">Fire</option>
-                <option value="conflict">Conflict</option>
-                <option value="displacement">Displacement</option>
-                <option value="disease">Disease</option>
-                <option value="infrastructure">Infrastructure</option>
-                <option value="other">Other</option>
+                <option value="flood">{translate('common.categories.flood')}</option>
+                <option value="earthquake">{translate('common.categories.earthquake')}</option>
+                <option value="fire">{translate('common.categories.fire')}</option>
+                <option value="conflict">{translate('common.categories.conflict')}</option>
+                <option value="displacement">{translate('common.categories.displacement')}</option>
+                <option value="disease">{translate('common.categories.disease')}</option>
+                <option value="infrastructure">{translate('common.categories.infrastructure')}</option>
+                <option value="other">{translate('common.categories.other')}</option>
               </select>
             </div>
             <div className="form-group">
-              <label>Severity</label>
+              <label>{translate('detail.editSeverityLabel')}</label>
               <select value={formData.severity || 'medium'} onChange={(e) => setFormData({ ...formData, severity: e.target.value })}>
-                <option value="low">Low</option>
-                <option value="medium">Medium</option>
-                <option value="high">High</option>
-                <option value="critical">Critical</option>
+                <option value="low">{translate('common.severities.low')}</option>
+                <option value="medium">{translate('common.severities.medium')}</option>
+                <option value="high">{translate('common.severities.high')}</option>
+                <option value="critical">{translate('common.severities.critical')}</option>
               </select>
             </div>
             <div className="form-group">
-              <label>Status</label>
+              <label>{translate('detail.editStatusLabel')}</label>
               <select value={formData.status || 'reported'} onChange={(e) => setFormData({ ...formData, status: e.target.value })}>
-                <option value="reported">Reported</option>
-                <option value="verified">Verified</option>
-                <option value="responding">Responding</option>
-                <option value="resolved">Resolved</option>
+                <option value="reported">{translate('common.statuses.reported')}</option>
+                <option value="verified">{translate('common.statuses.verified')}</option>
+                <option value="responding">{translate('common.statuses.responding')}</option>
+                <option value="resolved">{translate('common.statuses.resolved')}</option>
               </select>
             </div>
           </div>
           <div className="form-group">
-            <label>Description</label>
+            <label>{translate('detail.editDescriptionLabel')}</label>
             <textarea
               value={formData.description || ''}
               onChange={(e) => setFormData({ ...formData, description: e.target.value })}
@@ -268,36 +278,36 @@ function IncidentDetail({ role = 'eoc' }) {
           </div>
           <div className="form-row">
             <div className="form-group">
-              <label>Latitude</label>
+              <label>{translate('detail.editLatitudeLabel')}</label>
               <input type="number" step="0.00001" value={formData.latitude ?? ''} onChange={(e) => setFormData({ ...formData, latitude: e.target.value })} />
             </div>
             <div className="form-group">
-              <label>Longitude</label>
+              <label>{translate('detail.editLongitudeLabel')}</label>
               <input type="number" step="0.00001" value={formData.longitude ?? ''} onChange={(e) => setFormData({ ...formData, longitude: e.target.value })} />
             </div>
           </div>
           <div className="form-row">
-            <button className="btn-primary" onClick={handleSave}>Save Changes</button>
-            <button className="btn-secondary" onClick={() => setIsEditing(false)}>Cancel</button>
+            <button className="btn-primary" onClick={handleSave}>{translate('detail.saveChangesBtn')}</button>
+            <button className="btn-secondary" onClick={() => setIsEditing(false)}>{translate('common.cancel')}</button>
           </div>
         </div>
       ) : (
         <div className="detail-content">
           <div className="info-grid">
             <div className="info-card">
-              <h3>Responders Deployed</h3>
+              <h3>{translate('detail.cardResponders')}</h3>
               <p>{incident.responders_count || 0}</p>
             </div>
             <div className="info-card">
-              <h3>Affected People</h3>
+              <h3>{translate('detail.cardAffected')}</h3>
               <p>{incident.affected_people || 0}</p>
             </div>
             <div className="info-card">
-              <h3>Estimated Damage</h3>
-              <p>{incident.estimated_damage || 'N/A'}</p>
+              <h3>{translate('detail.cardDamage')}</h3>
+              <p>{incident.estimated_damage || translate('common.na')}</p>
             </div>
             <div className="info-card">
-              <h3>Reported By</h3>
+              <h3>{translate('detail.cardReportedBy')}</h3>
               <p>{incident.reported_by}</p>
               {incident.reporter_organization && (
                 <span className="info-sub">{incident.reporter_organization}</span>
@@ -307,17 +317,17 @@ function IncidentDetail({ role = 'eoc' }) {
 
           <div className="detail-two-col">
             <div className="description-section">
-              <h3>Situation Report</h3>
-              <p>{incident.description || 'No detailed description provided.'}</p>
+              <h3>{translate('detail.situationReport')}</h3>
+              <p>{incident.description || translate('detail.noDescription')}</p>
               {incident.reporter_contact && (
-                <p className="contact-line"><strong>Contact:</strong> {incident.reporter_contact} {incident.reporter_email ? `• ${incident.reporter_email}` : ''}</p>
+                <p className="contact-line"><strong>{translate('detail.contactLabel')}</strong> {incident.reporter_contact} {incident.reporter_email ? `• ${incident.reporter_email}` : ''}</p>
               )}
             </div>
 
             <div className="location-section">
-              <h3>Location & Coordinates</h3>
-              <p><strong>Site:</strong> {incident.location_name}</p>
-              <p><strong>Coordinates:</strong> {Number(incident.latitude).toFixed(5)}, {Number(incident.longitude).toFixed(5)}</p>
+              <h3>{translate('detail.locationCoordsHeading')}</h3>
+              <p><strong>{translate('detail.siteLabel')}</strong> {incident.location_name}</p>
+              <p><strong>{translate('detail.coordinatesLabel')}</strong> {Number(incident.latitude).toFixed(5)}, {Number(incident.longitude).toFixed(5)}</p>
               {hasCoords && (
                 <div className="mini-map-box">
                   <MapContainer
@@ -344,15 +354,15 @@ function IncidentDetail({ role = 'eoc' }) {
 
           {incident.photo_url && (
             <div className="photo-section">
-              <h3>Field Photo</h3>
-              <img src={incident.photo_url} alt="Incident" />
+              <h3>{translate('detail.fieldPhotoHeading')}</h3>
+              <img src={incident.photo_url} alt={translate('detail.fieldPhotoAlt')} />
             </div>
           )}
 
           {/* Responder Dispatch Panel */}
           <div className="dispatch-section">
             <div className="dispatch-header">
-              <h3><FiUsers /> Deployed Responder Units ({incident.responses ? incident.responses.length : 0})</h3>
+              <h3><FiUsers /> {translate('detail.deployedUnitsHeading', { count: incident.responses ? incident.responses.length : 0 })}</h3>
             </div>
 
             {incident.responses && incident.responses.length > 0 && (
@@ -361,10 +371,12 @@ function IncidentDetail({ role = 'eoc' }) {
                   <div key={resp.id} className="response-card">
                     <div className="response-top">
                       <strong>{resp.responder_name}</strong>
-                      <span className="response-type-tag">{resp.response_type}</span>
+                      <span className="response-type-tag">
+                        {t.common.responseTypes[resp.response_type] || resp.response_type}
+                      </span>
                     </div>
                     {resp.resources_deployed && (
-                      <p className="response-meta"><strong>Resources:</strong> {resp.resources_deployed}</p>
+                      <p className="response-meta"><strong>{translate('detail.resourcesLabel')}</strong> {resp.resources_deployed}</p>
                     )}
                     {resp.notes && <p className="response-notes">{resp.notes}</p>}
                   </div>
@@ -373,33 +385,33 @@ function IncidentDetail({ role = 'eoc' }) {
             )}
 
             <form className="dispatch-form" onSubmit={handleDispatch}>
-              <h4>Dispatch New Unit</h4>
+              <h4>{translate('detail.dispatchNewHeading')}</h4>
               <div className="form-row">
                 <div className="form-group">
-                  <label>Unit / Team Name *</label>
+                  <label>{translate('detail.unitNameLabel')}</label>
                   <input
                     required
-                    placeholder="e.g., Bulawayo Fire Tender #4"
+                    placeholder={translate('detail.unitNamePlaceholder')}
                     value={dispatchForm.responder_name}
                     onChange={(e) => setDispatchForm({ ...dispatchForm, responder_name: e.target.value })}
                   />
                 </div>
                 <div className="form-group">
-                  <label>Response Type</label>
+                  <label>{translate('detail.responseTypeLabel')}</label>
                   <select
                     value={dispatchForm.response_type}
                     onChange={(e) => setDispatchForm({ ...dispatchForm, response_type: e.target.value })}
                   >
-                    <option value="Search & Rescue">Search & Rescue</option>
-                    <option value="Medical & Triage">Medical & Triage</option>
-                    <option value="Firefighting">Firefighting</option>
-                    <option value="Infrastructure Repair">Infrastructure Repair</option>
-                    <option value="Humanitarian Aid">Humanitarian Aid</option>
-                    <option value="Power Restoration">Power Restoration</option>
+                    <option value="Search & Rescue">{translate('common.responseTypes.Search & Rescue')}</option>
+                    <option value="Medical & Triage">{translate('common.responseTypes.Medical & Triage')}</option>
+                    <option value="Firefighting">{translate('common.responseTypes.Firefighting')}</option>
+                    <option value="Infrastructure Repair">{translate('common.responseTypes.Infrastructure Repair')}</option>
+                    <option value="Humanitarian Aid">{translate('common.responseTypes.Humanitarian Aid')}</option>
+                    <option value="Power Restoration">{translate('common.responseTypes.Power Restoration')}</option>
                   </select>
                 </div>
                 <div className="form-group">
-                  <label>Personnel Count</label>
+                  <label>{translate('detail.personnelCountLabel')}</label>
                   <input
                     type="number"
                     min="1"
@@ -411,31 +423,31 @@ function IncidentDetail({ role = 'eoc' }) {
               </div>
               <div className="form-row">
                 <div className="form-group">
-                  <label>Resources / Equipment</label>
+                  <label>{translate('detail.resourcesInputLabel')}</label>
                   <input
-                    placeholder="e.g., 1 ambulance, medical trauma kits"
+                    placeholder={translate('detail.resourcesPlaceholder')}
                     value={dispatchForm.resources_deployed}
                     onChange={(e) => setDispatchForm({ ...dispatchForm, resources_deployed: e.target.value })}
                   />
                 </div>
                 <div className="form-group">
-                  <label>Dispatch Notes</label>
+                  <label>{translate('detail.dispatchNotesLabel')}</label>
                   <input
-                    placeholder="ETA or field instructions"
+                    placeholder={translate('detail.dispatchNotesPlaceholder')}
                     value={dispatchForm.notes}
                     onChange={(e) => setDispatchForm({ ...dispatchForm, notes: e.target.value })}
                   />
                 </div>
               </div>
               <button type="submit" className="btn-primary dispatch-btn" disabled={dispatching}>
-                <FiSend /> {dispatching ? 'Dispatching...' : 'Deploy Responder Unit'}
+                <FiSend /> {dispatching ? translate('detail.dispatchingBtn') : translate('detail.deployUnitBtn')}
               </button>
             </form>
           </div>
 
           {incident.activity && incident.activity.length > 0 && (
             <div className="activity-section">
-              <h3>Activity Audit Trail</h3>
+              <h3>{translate('detail.activityHeading')}</h3>
               <div className="activity-list">
                 {incident.activity.map((act, idx) => (
                   <div key={idx} className="activity-item">

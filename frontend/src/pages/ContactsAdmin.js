@@ -1,13 +1,15 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import './ContactsAdmin.css';
 import { FiDownload, FiMail, FiUser, FiTrash2, FiEye } from 'react-icons/fi';
+import { useLanguage } from '../context/LanguageContext';
 
 function ContactsAdmin() {
+  const { t, translate } = useLanguage();
   const [contacts, setContacts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  const fetchContacts = async () => {
+  const fetchContacts = useCallback(async () => {
     try {
       setLoading(true);
       const response = await fetch('/api/contacts');
@@ -15,15 +17,15 @@ function ContactsAdmin() {
       setContacts(data);
     } catch (error) {
       console.error('Error fetching contacts:', error);
-      setError('Failed to load contacts');
+      setError(translate('admin.contacts.loadError'));
     } finally {
       setLoading(false);
     }
-  };
+  }, [translate]);
 
   useEffect(() => {
     fetchContacts();
-  }, []);
+  }, [fetchContacts]);
 
   const handleExportExcel = async () => {
     try {
@@ -39,16 +41,16 @@ function ContactsAdmin() {
         document.body.removeChild(a);
         window.URL.revokeObjectURL(url);
       } else {
-        setError('Failed to export contacts');
+        setError(translate('admin.contacts.exportError'));
       }
     } catch (error) {
       console.error('Error exporting contacts:', error);
-      setError('Failed to export contacts');
+      setError(translate('admin.contacts.exportError'));
     }
   };
 
   const handleDeleteContact = async (id) => {
-    if (!window.confirm('Are you sure you want to delete this contact?')) {
+    if (!window.confirm(translate('admin.contacts.deleteConfirm'))) {
       return;
     }
 
@@ -60,28 +62,28 @@ function ContactsAdmin() {
       if (response.ok) {
         setContacts(contacts.filter(contact => contact.id !== id));
       } else {
-        setError('Failed to delete contact');
+        setError(translate('admin.contacts.deleteError'));
       }
     } catch (error) {
       console.error('Error deleting contact:', error);
-      setError('Failed to delete contact');
+      setError(translate('admin.contacts.deleteError'));
     }
   };
 
   if (loading) {
-    return <div className="contacts-admin"><div className="loading">Loading contacts...</div></div>;
+    return <div className="contacts-admin"><div className="loading">{translate('admin.contacts.loading')}</div></div>;
   }
 
   return (
     <div className="contacts-admin">
       <div className="admin-header">
-        <h1><FiMail /> Contact Management</h1>
+        <h1><FiMail /> {translate('admin.contacts.title')}</h1>
         <div className="admin-actions">
           <button onClick={handleExportExcel} className="btn-export">
-            <FiDownload /> Export to Excel
+            <FiDownload /> {translate('admin.contacts.exportExcelBtn')}
           </button>
           <button onClick={fetchContacts} className="btn-refresh">
-            <FiEye /> Refresh
+            <FiEye /> {translate('common.refresh')}
           </button>
         </div>
       </div>
@@ -90,17 +92,17 @@ function ContactsAdmin() {
 
       <div className="contacts-stats">
         <div className="stat-card">
-          <h3>Total Contacts</h3>
+          <h3>{translate('admin.contacts.statTotal')}</h3>
           <span className="stat-number">{contacts.length}</span>
         </div>
         <div className="stat-card">
-          <h3>Newsletter Subscribers</h3>
+          <h3>{translate('admin.contacts.statNewsletter')}</h3>
           <span className="stat-number">
             {contacts.filter(c => c.subscription_type === 'newsletter').length}
           </span>
         </div>
         <div className="stat-card">
-          <h3>Emergency Alerts</h3>
+          <h3>{translate('admin.contacts.statAlerts')}</h3>
           <span className="stat-number">
             {contacts.filter(c => c.subscription_type === 'alerts').length}
           </span>
@@ -111,11 +113,11 @@ function ContactsAdmin() {
         <table className="contacts-table">
           <thead>
             <tr>
-              <th>Name</th>
-              <th>Email</th>
-              <th>Subscription Type</th>
-              <th>Registration Date</th>
-              <th>Actions</th>
+              <th>{translate('admin.contacts.colName')}</th>
+              <th>{translate('admin.contacts.colEmail')}</th>
+              <th>{translate('admin.contacts.colSubscription')}</th>
+              <th>{translate('admin.contacts.colRegistrationDate')}</th>
+              <th>{translate('admin.contacts.colActions')}</th>
             </tr>
           </thead>
           <tbody>
@@ -135,7 +137,7 @@ function ContactsAdmin() {
                 </td>
                 <td>
                   <span className={`subscription-badge ${contact.subscription_type}`}>
-                    {contact.subscription_type}
+                    {t.common.subscriptionTypes[contact.subscription_type] || contact.subscription_type}
                   </span>
                 </td>
                 <td>
@@ -145,7 +147,7 @@ function ContactsAdmin() {
                   <button
                     onClick={() => handleDeleteContact(contact.id)}
                     className="btn-delete"
-                    title="Delete contact"
+                    title={translate('admin.contacts.deleteTooltip')}
                   >
                     <FiTrash2 />
                   </button>
@@ -158,7 +160,7 @@ function ContactsAdmin() {
         {contacts.length === 0 && (
           <div className="no-contacts">
             <FiMail />
-            <p>No contacts registered yet</p>
+            <p>{translate('admin.contacts.empty')}</p>
           </div>
         )}
       </div>
