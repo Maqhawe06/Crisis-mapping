@@ -75,7 +75,12 @@ function initializeDatabase() {
         photo_url TEXT,
         responders_count INTEGER DEFAULT 0,
         affected_people INTEGER DEFAULT 0,
+        affected_women INTEGER DEFAULT 0,
+        affected_children INTEGER DEFAULT 0,
+        affected_elderly INTEGER DEFAULT 0,
+        affected_disabilities INTEGER DEFAULT 0,
         estimated_damage VARCHAR(255),
+        source_channel VARCHAR(50) DEFAULT 'web',
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
         updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
       )

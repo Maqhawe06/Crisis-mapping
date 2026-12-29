@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const pool = require('../database/db');
+const { PUBLIC_INCIDENT_COLUMNS } = require('../database/incidentProjection');
 
 // GET dashboard summary
 router.get('/summary', async (req, res) => {
@@ -62,7 +63,7 @@ router.get('/by-severity', async (req, res) => {
 router.get('/recent-activity', async (req, res) => {
   try {
     const result = await pool.query(`
-      SELECT * FROM incidents
+      SELECT ${PUBLIC_INCIDENT_COLUMNS} FROM incidents
       ORDER BY updated_at DESC
       LIMIT 20
     `);
