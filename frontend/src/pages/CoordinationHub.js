@@ -1,10 +1,12 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { FiFileText, FiDownload, FiShield, FiAlertTriangle, FiCheckCircle, FiUsers, FiRefreshCw } from 'react-icons/fi';
+import { useLanguage } from '../context/LanguageContext';
 import { trackOutcome } from '../utils/analytics';
 import './CoordinationHub.css';
 
 function CoordinationHub({ incidents, role, onRefresh }) {
+  const { t, formatText } = useLanguage();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [sectorFilter, setSectorFilter] = useState('all');
@@ -33,7 +35,7 @@ function CoordinationHub({ incidents, role, onRefresh }) {
       trackOutcome(filename.endsWith('.pdf') ? 'sitrep_exported' : 'hxl_exported');
     } catch (err) {
       console.error('Export error:', err);
-      alert('Export failed. Please check that the backend server is running.');
+      alert(t.coordination.exportFailed);
     } finally {
       setDownloading(null);
     }
@@ -79,7 +81,7 @@ function CoordinationHub({ incidents, role, onRefresh }) {
   };
 
   if (loading || !data) {
-    return <div className="loading">Loading 3W Coordination & Compliance Hub...</div>;
+    return <div className="loading">{t.coordination.loading}</div>;
   }
 
   const { summary, deployments, gaps } = data;
@@ -94,9 +96,9 @@ function CoordinationHub({ incidents, role, onRefresh }) {
     <div className="coord-hub">
       <div className="coord-header">
         <div>
-          <h1>3W Coordination & Donor Compliance Hub</h1>
+          <h1>{t.coordination.title}</h1>
           <p className="coord-subtitle">
-            Who does What, Where (3W) • SADD Vulnerability Tracking • 1-Click SitRep & HXL Exports
+            {t.coordination.subtitle}
           </p>
         </div>
 
@@ -113,7 +115,7 @@ function CoordinationHub({ incidents, role, onRefresh }) {
             }
             className="export-btn sitrep"
           >
-            <FiFileText /> {downloading?.endsWith('.pdf') ? 'Generating PDF...' : '1-Click Executive SitRep (PDF)'}
+            <FiFileText /> {downloading?.endsWith('.pdf') ? t.coordination.generatingPdf : t.coordination.sitrepBtn}
           </button>
           <button
             type="button"
@@ -127,10 +129,10 @@ function CoordinationHub({ incidents, role, onRefresh }) {
             }
             className="export-btn hxl"
           >
-            <FiDownload /> {downloading?.endsWith('.csv') ? 'Exporting CSV...' : 'Export HXL CSV (UN OCHA)'}
+            <FiDownload /> {downloading?.endsWith('.csv') ? t.coordination.exportingCsv : t.coordination.hxlBtn}
           </button>
           <button type="button" className="export-btn refresh" onClick={fetchCoordination}>
-            <FiRefreshCw /> Refresh
+            <FiRefreshCw /> {t.common.refresh}
           </button>
         </div>
       </div>
@@ -139,7 +141,7 @@ function CoordinationHub({ incidents, role, onRefresh }) {
         <div className="privacy-notice-banner">
           <FiShield />
           <span>
-            <strong>Do No Harm Privacy Mode Active:</strong> Reporter phone numbers, emails, and sensitive conflict/displacement exact coordinates are automatically redacted. Switch to <strong>EOC Commander</strong> in the top bar for full operational access.
+            <strong>{t.coordination.privacyTitle}</strong> {t.coordination.privacyBody}
           </span>
         </div>
       )}
@@ -147,50 +149,55 @@ function CoordinationHub({ incidents, role, onRefresh }) {
       {/* KPI + SADD Row */}
       <div className="coord-kpi-grid">
         <div className="coord-kpi blue">
-          <span>Partner Units Deployed</span>
+          <span>{t.coordination.kpiDeployed}</span>
           <strong>{summary.active_deployments}</strong>
-          <small>{summary.partner_organizations} active agencies</small>
+          <small>{formatText(t.coordination.kpiAgencies, { count: summary.partner_organizations })}</small>
         </div>
         <div className="coord-kpi orange">
-          <span>Unserved Gap Zones</span>
+          <span>{t.coordination.kpiGaps}</span>
           <strong>{summary.unserved_gap_incidents}</strong>
-          <small>Active incidents with 0 units</small>
+          <small>{t.coordination.kpiGapsSub}</small>
         </div>
         <div className="coord-kpi purple">
-          <span>Active Affected (SADD)</span>
+          <span>{t.coordination.kpiSadd}</span>
           <strong>{(sadd.total_affected || 0).toLocaleString()}</strong>
           <small>
-            Women: {sadd.total_women || 0} • Children: {sadd.total_children || 0} • Elderly: {sadd.total_elderly || 0} • PWD: {sadd.total_disabilities || 0}
+            {formatText(t.coordination.kpiSaddBreakdown, {
+              women: sadd.total_women || 0,
+              children: sadd.total_children || 0,
+              elderly: sadd.total_elderly || 0,
+              pwd: sadd.total_disabilities || 0,
+            })}
           </small>
         </div>
         <div className="coord-kpi red">
-          <span>Awaiting Verification</span>
+          <span>{t.coordination.kpiUnverified}</span>
           <strong>{unverifiedQueue.length}</strong>
-          <small>Triage queue pending review</small>
+          <small>{t.coordination.kpiUnverifiedSub}</small>
         </div>
       </div>
 
       {/* Unserved Coverage Gaps */}
       <div className="coord-panel">
         <div className="panel-title-row">
-          <h2><FiAlertTriangle /> Unserved Coverage Gaps (Active Incidents Without Dispatched Units)</h2>
+          <h2><FiAlertTriangle /> {t.coordination.gapsHeading}</h2>
         </div>
         {gaps.length === 0 ? (
-          <p className="empty-ok"><FiCheckCircle /> All active incidents currently have responder coverage.</p>
+          <p className="empty-ok"><FiCheckCircle /> {t.coordination.gapsEmpty}</p>
         ) : (
           <div className="gaps-grid">
             {gaps.map((g) => (
               <div key={g.id} className={`gap-card sev-${g.severity}`}>
                 <div className="gap-top">
-                  <span className={`gap-sev sev-${g.severity}`}>{g.severity}</span>
-                  <span className="gap-cat">{g.category}</span>
+                  <span className={`gap-sev sev-${g.severity}`}>{t.common.severities[g.severity] || g.severity}</span>
+                  <span className="gap-cat">{t.common.categories[g.category] || g.category}</span>
                 </div>
                 <h3>{g.title}</h3>
                 <p className="gap-loc">{g.location_name}</p>
                 <div className="gap-footer">
-                  <span>Affected: <strong>{g.affected_people || 0}</strong></span>
+                  <span>{t.common.affected}: <strong>{g.affected_people || 0}</strong></span>
                   <Link to={`/incidents/${g.id}`} className="gap-dispatch-link">
-                    Dispatch Team →
+                    {t.coordination.dispatchTeamLink}
                   </Link>
                 </div>
               </div>
@@ -202,13 +209,13 @@ function CoordinationHub({ incidents, role, onRefresh }) {
       {/* 3W Matrix Table */}
       <div className="coord-panel">
         <div className="panel-title-row">
-          <h2><FiUsers /> 3W Coordination Matrix (Who Does What, Where)</h2>
+          <h2><FiUsers /> {t.coordination.matrixHeading}</h2>
           <select
             value={sectorFilter}
             onChange={(e) => setSectorFilter(e.target.value)}
             className="sector-filter"
           >
-            <option value="all">All Sectors ({deployments.length})</option>
+            <option value="all">{formatText(t.coordination.allSectors, { count: deployments.length })}</option>
             {sectors.map((s) => (
               <option key={s} value={s}>{s}</option>
             ))}
@@ -219,17 +226,17 @@ function CoordinationHub({ incidents, role, onRefresh }) {
           <table className="coord-table">
             <thead>
               <tr>
-                <th>WHO (Agency / Team)</th>
-                <th>WHAT (Sector & Resources)</th>
-                <th>WHERE (Location & Incident)</th>
-                <th>Affected</th>
-                <th>Status</th>
+                <th>{t.coordination.colWho}</th>
+                <th>{t.coordination.colWhat}</th>
+                <th>{t.coordination.colWhere}</th>
+                <th>{t.common.affected}</th>
+                <th>{t.common.status}</th>
               </tr>
             </thead>
             <tbody>
               {filteredDeployments.length === 0 ? (
                 <tr>
-                  <td colSpan="5" className="empty-cell">No responder units deployed yet.</td>
+                  <td colSpan="5" className="empty-cell">{t.coordination.matrixEmpty}</td>
                 </tr>
               ) : (
                 filteredDeployments.map((d) => (
@@ -246,7 +253,7 @@ function CoordinationHub({ incidents, role, onRefresh }) {
                       <div className="res-sub">{d.incident_title}</div>
                     </td>
                     <td>{d.affected_people || 0}</td>
-                    <td><span className={`status-pill status-${d.incident_status}`}>{d.incident_status}</span></td>
+                    <td><span className={`status-pill status-${d.incident_status}`}>{t.common.statuses[d.incident_status] || d.incident_status}</span></td>
                   </tr>
                 ))
               )}
@@ -258,10 +265,10 @@ function CoordinationHub({ incidents, role, onRefresh }) {
       {/* Verification Triage Queue */}
       <div className="coord-panel">
         <div className="panel-title-row">
-          <h2><FiCheckCircle /> Verification Triage Queue ({unverifiedQueue.length} Unverified Reports)</h2>
+          <h2><FiCheckCircle /> {formatText(t.coordination.triageHeading, { count: unverifiedQueue.length })}</h2>
         </div>
         {unverifiedQueue.length === 0 ? (
-          <p className="empty-ok"><FiCheckCircle /> Triage queue is clear — all incoming reports have been verified.</p>
+          <p className="empty-ok"><FiCheckCircle /> {t.coordination.triageEmpty}</p>
         ) : (
           <div className="triage-list">
             {unverifiedQueue.map((item) => (
@@ -269,11 +276,11 @@ function CoordinationHub({ incidents, role, onRefresh }) {
                 <div>
                   <strong>{item.title}</strong>
                   <div className="res-sub">
-                    {item.location_name} • {item.category} • {item.severity.toUpperCase()} • Source: {item.source_channel || 'web'}
+                    {item.location_name} • {t.common.categories[item.category] || item.category} • {(t.common.severities[item.severity] || item.severity).toUpperCase()} • {t.coordination.sourceLabel}: {item.source_channel || 'web'}
                   </div>
                 </div>
                 <div className="triage-actions">
-                  <Link to={`/incidents/${item.id}`} className="triage-inspect">Inspect</Link>
+                  <Link to={`/incidents/${item.id}`} className="triage-inspect">{t.coordination.inspectLink}</Link>
                   {role !== 'public' && (
                     <button
                       type="button"
@@ -281,7 +288,7 @@ function CoordinationHub({ incidents, role, onRefresh }) {
                       disabled={verifyingId === item.id}
                       onClick={() => handleQuickVerify(item.id)}
                     >
-                      {verifyingId === item.id ? 'Verifying...' : 'Verify Report'}
+                      {verifyingId === item.id ? t.coordination.verifyingBtn : t.coordination.verifyBtn}
                     </button>
                   )}
                 </div>

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import './ContactModal.css';
 import { FiX, FiMail, FiUser, FiCheck } from 'react-icons/fi';
+import { useLanguage } from '../context/LanguageContext';
 
 const INITIAL_FORM_DATA = {
   name: '',
@@ -32,6 +33,7 @@ function getFocusableElements(container) {
 }
 
 function ContactModal({ isOpen, onClose, onSuccess }) {
+  const { t } = useLanguage();
   const [formData, setFormData] = useState(INITIAL_FORM_DATA);
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
@@ -153,11 +155,11 @@ function ContactModal({ isOpen, onClose, onSuccess }) {
           onSuccess(data.contact);
         }
       } else {
-        setError(data.error || 'Failed to register. Please try again.');
+        setError(data.error || t.contactModal.registerFailed);
       }
     } catch (error) {
       console.error('Error registering contact:', error);
-      setError('Network error. Please check your connection and try again.');
+      setError(t.contactModal.networkError);
     } finally {
       setLoading(false);
     }
@@ -178,12 +180,12 @@ function ContactModal({ isOpen, onClose, onSuccess }) {
       >
         <div className="modal-header">
           <h2 id="contact-modal-title">
-            <FiMail aria-hidden="true" /> Stay Informed
+            <FiMail aria-hidden="true" /> {t.contactModal.title}
           </h2>
           <button
             type="button"
             className="close-button"
-            aria-label="Close modal"
+            aria-label={t.contactModal.closeLabel}
             onClick={handleClose}
           >
             <FiX aria-hidden="true" />
@@ -194,27 +196,27 @@ function ContactModal({ isOpen, onClose, onSuccess }) {
           {success ? (
             <div className="success-message" role="status">
               <FiCheck className="success-icon" aria-hidden="true" />
-              <h3>Thank you for registering!</h3>
-              <p>You will receive updates about crisis situations in your area.</p>
+              <h3>{t.contactModal.successTitle}</h3>
+              <p>{t.contactModal.successBody}</p>
               <button
                 type="button"
                 className="btn-primary success-done-btn"
                 ref={doneButtonRef}
                 onClick={handleClose}
               >
-                Done
+                {t.contactModal.doneBtn}
               </button>
             </div>
           ) : (
             <>
               <p className="modal-description">
-                Register to receive important updates about crisis situations, emergency alerts, and response efforts in your community.
+                {t.contactModal.description}
               </p>
 
               <form onSubmit={handleSubmit} className="contact-form">
                 <div className="form-group">
                   <label htmlFor="contact-name">
-                    <FiUser aria-hidden="true" /> Full Name *
+                    <FiUser aria-hidden="true" /> {t.contactModal.fullNameLabel}
                   </label>
                   <input
                     id="contact-name"
@@ -222,14 +224,14 @@ function ContactModal({ isOpen, onClose, onSuccess }) {
                     name="name"
                     value={formData.name}
                     onChange={handleChange}
-                    placeholder="Enter your full name"
+                    placeholder={t.contactModal.fullNamePlaceholder}
                     required
                   />
                 </div>
 
                 <div className="form-group">
                   <label htmlFor="contact-email">
-                    <FiMail aria-hidden="true" /> Email Address *
+                    <FiMail aria-hidden="true" /> {t.contactModal.emailLabel}
                   </label>
                   <input
                     id="contact-email"
@@ -237,23 +239,23 @@ function ContactModal({ isOpen, onClose, onSuccess }) {
                     name="email"
                     value={formData.email}
                     onChange={handleChange}
-                    placeholder="your.email@example.com"
+                    placeholder={t.contactModal.emailPlaceholder}
                     required
                   />
                 </div>
 
                 <div className="form-group">
-                  <label htmlFor="contact-subscription-type">Subscription Type</label>
+                  <label htmlFor="contact-subscription-type">{t.contactModal.subscriptionTypeLabel}</label>
                   <select
                     id="contact-subscription-type"
                     name="subscription_type"
                     value={formData.subscription_type}
                     onChange={handleChange}
                   >
-                    <option value="newsletter">Newsletter Updates</option>
-                    <option value="alerts">Emergency Alerts Only</option>
-                    <option value="updates">Response Updates</option>
-                    <option value="all">All Communications</option>
+                    <option value="newsletter">{t.contactModal.subNewsletter}</option>
+                    <option value="alerts">{t.contactModal.subAlerts}</option>
+                    <option value="updates">{t.contactModal.subUpdates}</option>
+                    <option value="all">{t.contactModal.subAll}</option>
                   </select>
                 </div>
 
@@ -261,10 +263,10 @@ function ContactModal({ isOpen, onClose, onSuccess }) {
 
                 <div className="form-actions">
                   <button type="button" className="btn-secondary" onClick={handleClose}>
-                    Cancel
+                    {t.common.cancel}
                   </button>
                   <button type="submit" className="btn-primary" disabled={loading}>
-                    {loading ? 'Registering...' : 'Register'}
+                    {loading ? t.contactModal.registeringBtn : t.contactModal.registerBtn}
                   </button>
                 </div>
               </form>
