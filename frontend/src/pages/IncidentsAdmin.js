@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { FiDownload, FiFileText, FiFilter, FiSearch, FiEdit, FiTrash2, FiEye } from 'react-icons/fi';
 import './IncidentsAdmin.css';
+import { FormField, FormSelect, FormAlert } from '../components/forms';
 
 function IncidentsAdmin() {
   const [incidents, setIncidents] = useState([]);
@@ -26,8 +27,12 @@ function IncidentsAdmin() {
       });
 
       const response = await fetch(`/api/incidents?${queryParams}`);
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+      }
       const data = await response.json();
-      setIncidents(data);
+      setIncidents(Array.isArray(data) ? data : []);
+      setError('');
     } catch (error) {
       console.error('Error fetching incidents:', error);
       setError('Failed to load incidents');
@@ -166,74 +171,80 @@ function IncidentsAdmin() {
         </div>
       </div>
 
-      {error && <div className="error-message">{error}</div>}
+      <FormAlert message={error} />
 
       {/* Filters */}
       {showFilters && (
         <div className="filters-panel">
           <div className="filters-grid">
-            <div className="filter-group">
-              <label>Search</label>
-              <input
-                type="text"
-                name="search"
-                value={filters.search}
-                onChange={handleFilterChange}
-                placeholder="Search by title or location..."
-              />
-            </div>
-            <div className="filter-group">
-              <label>Category</label>
-              <select name="category" value={filters.category} onChange={handleFilterChange}>
-                <option value="">All Categories</option>
-                <option value="flood">Flood</option>
-                <option value="earthquake">Earthquake</option>
-                <option value="fire">Fire</option>
-                <option value="conflict">Conflict</option>
-                <option value="displacement">Displacement</option>
-                <option value="disease">Disease</option>
-                <option value="infrastructure">Infrastructure</option>
-                <option value="other">Other</option>
-              </select>
-            </div>
-            <div className="filter-group">
-              <label>Severity</label>
-              <select name="severity" value={filters.severity} onChange={handleFilterChange}>
-                <option value="">All Severities</option>
-                <option value="critical">Critical</option>
-                <option value="high">High</option>
-                <option value="medium">Medium</option>
-                <option value="low">Low</option>
-              </select>
-            </div>
-            <div className="filter-group">
-              <label>Status</label>
-              <select name="status" value={filters.status} onChange={handleFilterChange}>
-                <option value="">All Statuses</option>
-                <option value="reported">Reported</option>
-                <option value="verified">Verified</option>
-                <option value="responding">Responding</option>
-                <option value="resolved">Resolved</option>
-              </select>
-            </div>
-            <div className="filter-group">
-              <label>Start Date</label>
-              <input
-                type="date"
-                name="startDate"
-                value={filters.startDate}
-                onChange={handleFilterChange}
-              />
-            </div>
-            <div className="filter-group">
-              <label>End Date</label>
-              <input
-                type="date"
-                name="endDate"
-                value={filters.endDate}
-                onChange={handleFilterChange}
-              />
-            </div>
+            <FormField
+              label="Search"
+              wrapperClassName="filter-group"
+              type="text"
+              name="search"
+              value={filters.search}
+              onChange={handleFilterChange}
+              placeholder="Search by title or location..."
+            />
+            <FormSelect
+              label="Category"
+              wrapperClassName="filter-group"
+              name="category"
+              value={filters.category}
+              onChange={handleFilterChange}
+            >
+              <option value="">All Categories</option>
+              <option value="flood">Flood</option>
+              <option value="earthquake">Earthquake</option>
+              <option value="fire">Fire</option>
+              <option value="conflict">Conflict</option>
+              <option value="displacement">Displacement</option>
+              <option value="disease">Disease</option>
+              <option value="infrastructure">Infrastructure</option>
+              <option value="other">Other</option>
+            </FormSelect>
+            <FormSelect
+              label="Severity"
+              wrapperClassName="filter-group"
+              name="severity"
+              value={filters.severity}
+              onChange={handleFilterChange}
+            >
+              <option value="">All Severities</option>
+              <option value="critical">Critical</option>
+              <option value="high">High</option>
+              <option value="medium">Medium</option>
+              <option value="low">Low</option>
+            </FormSelect>
+            <FormSelect
+              label="Status"
+              wrapperClassName="filter-group"
+              name="status"
+              value={filters.status}
+              onChange={handleFilterChange}
+            >
+              <option value="">All Statuses</option>
+              <option value="reported">Reported</option>
+              <option value="verified">Verified</option>
+              <option value="responding">Responding</option>
+              <option value="resolved">Resolved</option>
+            </FormSelect>
+            <FormField
+              label="Start Date"
+              wrapperClassName="filter-group"
+              type="date"
+              name="startDate"
+              value={filters.startDate}
+              onChange={handleFilterChange}
+            />
+            <FormField
+              label="End Date"
+              wrapperClassName="filter-group"
+              type="date"
+              name="endDate"
+              value={filters.endDate}
+              onChange={handleFilterChange}
+            />
           </div>
         </div>
       )}

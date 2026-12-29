@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import './ContactModal.css';
 import { FiX, FiMail, FiUser, FiCheck } from 'react-icons/fi';
+import { FormField, FormSelect, FormAlert } from './forms';
 
 const INITIAL_FORM_DATA = {
   name: '',
@@ -145,7 +146,12 @@ function ContactModal({ isOpen, onClose, onSuccess }) {
         body: JSON.stringify(formData),
       });
 
-      const data = await response.json();
+      let data = {};
+      try {
+        data = await response.json();
+      } catch (_parseErr) {
+        data = {};
+      }
 
       if (response.ok) {
         setSuccess(true);
@@ -212,52 +218,43 @@ function ContactModal({ isOpen, onClose, onSuccess }) {
               </p>
 
               <form onSubmit={handleSubmit} className="contact-form">
-                <div className="form-group">
-                  <label htmlFor="contact-name">
-                    <FiUser aria-hidden="true" /> Full Name *
-                  </label>
-                  <input
-                    id="contact-name"
-                    type="text"
-                    name="name"
-                    value={formData.name}
-                    onChange={handleChange}
-                    placeholder="Enter your full name"
-                    required
-                  />
-                </div>
+                <FormField
+                  label="Full Name"
+                  labelIcon={<FiUser aria-hidden="true" />}
+                  type="text"
+                  name="name"
+                  autoComplete="name"
+                  value={formData.name}
+                  onChange={handleChange}
+                  placeholder="Enter your full name"
+                  required
+                />
 
-                <div className="form-group">
-                  <label htmlFor="contact-email">
-                    <FiMail aria-hidden="true" /> Email Address *
-                  </label>
-                  <input
-                    id="contact-email"
-                    type="email"
-                    name="email"
-                    value={formData.email}
-                    onChange={handleChange}
-                    placeholder="your.email@example.com"
-                    required
-                  />
-                </div>
+                <FormField
+                  label="Email Address"
+                  labelIcon={<FiMail aria-hidden="true" />}
+                  type="email"
+                  name="email"
+                  autoComplete="email"
+                  value={formData.email}
+                  onChange={handleChange}
+                  placeholder="your.email@example.com"
+                  required
+                />
 
-                <div className="form-group">
-                  <label htmlFor="contact-subscription-type">Subscription Type</label>
-                  <select
-                    id="contact-subscription-type"
-                    name="subscription_type"
-                    value={formData.subscription_type}
-                    onChange={handleChange}
-                  >
-                    <option value="newsletter">Newsletter Updates</option>
-                    <option value="alerts">Emergency Alerts Only</option>
-                    <option value="updates">Response Updates</option>
-                    <option value="all">All Communications</option>
-                  </select>
-                </div>
+                <FormSelect
+                  label="Subscription Type"
+                  name="subscription_type"
+                  value={formData.subscription_type}
+                  onChange={handleChange}
+                >
+                  <option value="newsletter">Newsletter Updates</option>
+                  <option value="alerts">Emergency Alerts Only</option>
+                  <option value="updates">Response Updates</option>
+                  <option value="all">All Communications</option>
+                </FormSelect>
 
-                {error && <div className="error-message">{error}</div>}
+                <FormAlert message={error} />
 
                 <div className="form-actions">
                   <button type="button" className="btn-secondary" onClick={handleClose}>

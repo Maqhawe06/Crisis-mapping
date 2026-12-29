@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import './IncidentsList.css';
 import { FiEdit2, FiTrash2, FiEye } from 'react-icons/fi';
+import { FormField, FormSelect } from '../components/forms';
 
 function IncidentsList({ incidents, onRefresh }) {
   const navigate = useNavigate();
@@ -58,14 +59,23 @@ function IncidentsList({ incidents, onRefresh }) {
 
       {/* Filters */}
       <div className="filters">
-        <input
+        <FormField
+          label="Search incidents by title or location"
+          visuallyHiddenLabel
+          wrapperClassName="filter-control"
           type="text"
           placeholder="Search by title or location..."
           value={searchTerm}
           onChange={(e) => setSearchTerm(e.target.value)}
           className="search-input"
         />
-        <select value={filters.category} onChange={(e) => setFilters({ ...filters, category: e.target.value })}>
+        <FormSelect
+          label="Filter by category"
+          visuallyHiddenLabel
+          wrapperClassName="filter-control"
+          value={filters.category}
+          onChange={(e) => setFilters({ ...filters, category: e.target.value })}
+        >
           <option value="">All Categories</option>
           <option value="flood">Flood</option>
           <option value="earthquake">Earthquake</option>
@@ -75,21 +85,33 @@ function IncidentsList({ incidents, onRefresh }) {
           <option value="disease">Disease</option>
           <option value="infrastructure">Infrastructure</option>
           <option value="other">Other</option>
-        </select>
-        <select value={filters.severity} onChange={(e) => setFilters({ ...filters, severity: e.target.value })}>
+        </FormSelect>
+        <FormSelect
+          label="Filter by severity"
+          visuallyHiddenLabel
+          wrapperClassName="filter-control"
+          value={filters.severity}
+          onChange={(e) => setFilters({ ...filters, severity: e.target.value })}
+        >
           <option value="">All Severity Levels</option>
           <option value="low">Low</option>
           <option value="medium">Medium</option>
           <option value="high">High</option>
           <option value="critical">Critical</option>
-        </select>
-        <select value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value })}>
+        </FormSelect>
+        <FormSelect
+          label="Filter by status"
+          visuallyHiddenLabel
+          wrapperClassName="filter-control"
+          value={filters.status}
+          onChange={(e) => setFilters({ ...filters, status: e.target.value })}
+        >
           <option value="">All Status</option>
           <option value="reported">Reported</option>
           <option value="verified">Verified</option>
           <option value="responding">Responding</option>
           <option value="resolved">Resolved</option>
-        </select>
+        </FormSelect>
       </div>
 
       {/* Incidents Table */}

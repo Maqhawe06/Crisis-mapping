@@ -3,6 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { MapContainer, TileLayer, Marker, Circle } from 'react-leaflet';
 import './IncidentDetail.css';
 import { FiArrowLeft, FiEdit2, FiTrash2, FiSend, FiCheckCircle, FiAlertCircle, FiUsers } from 'react-icons/fi';
+import { FormField, FormSelect, FormTextarea, FormAlert } from '../components/forms';
 
 const STATUS_STEPS = ['reported', 'verified', 'responding', 'resolved'];
 
@@ -14,6 +15,8 @@ function IncidentDetail({ role = 'eoc' }) {
   const [notFound, setNotFound] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [formData, setFormData] = useState({});
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
   const [statusUpdating, setStatusUpdating] = useState(false);
   const [dispatchForm, setDispatchForm] = useState({
     responder_name: '',
@@ -23,6 +26,7 @@ function IncidentDetail({ role = 'eoc' }) {
     notes: '',
   });
   const [dispatching, setDispatching] = useState(false);
+  const [dispatchError, setDispatchError] = useState('');
   const [feedback, setFeedback] = useState(null);
 
   const fetchIncident = useCallback(async () => {
@@ -60,20 +64,37 @@ function IncidentDetail({ role = 'eoc' }) {
     setTimeout(() => setFeedback(null), 3500);
   };
 
-  const handleSave = async () => {
+  const handleSave = async (e) => {
+    if (e) e.preventDefault();
+    setSaveError('');
+    setSaving(true);
     try {
       const response = await fetch(`/api/incidents/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(formData),
       });
-      if (!response.ok) throw new Error('Update failed');
+      if (!response.ok) {
+        let errorMessage = `Failed to update incident (HTTP ${response.status}).`;
+        try {
+          const data = await response.json();
+          if (data && (data.error || data.message)) {
+            errorMessage = data.error || data.message;
+          }
+        } catch (_parseErr) {
+          // Keep default errorMessage when response is not JSON
+        }
+        setSaveError(errorMessage);
+        return;
+      }
       await fetchIncident();
       setIsEditing(false);
       showToast('Incident details updated.');
     } catch (error) {
       console.error('Error updating incident:', error);
-      showToast('Failed to update incident.', 'error');
+      setSaveError('Network error while saving changes. Please try again.');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -100,6 +121,7 @@ function IncidentDetail({ role = 'eoc' }) {
   const handleDispatch = async (e) => {
     e.preventDefault();
     if (!dispatchForm.responder_name.trim()) return;
+    setDispatchError('');
     try {
       setDispatching(true);
       const response = await fetch(`/api/incidents/${id}/responses`, {
@@ -107,7 +129,19 @@ function IncidentDetail({ role = 'eoc' }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(dispatchForm),
       });
-      if (!response.ok) throw new Error('Dispatch failed');
+      if (!response.ok) {
+        let errorMessage = `Failed to dispatch responder (HTTP ${response.status}).`;
+        try {
+          const data = await response.json();
+          if (data && (data.error || data.message)) {
+            errorMessage = data.error || data.message;
+          }
+        } catch (_parseErr) {
+          // Keep default errorMessage
+        }
+        setDispatchError(errorMessage);
+        return;
+      }
       setDispatchForm({
         responder_name: '',
         response_type: 'Search & Rescue',
@@ -119,7 +153,7 @@ function IncidentDetail({ role = 'eoc' }) {
       showToast('Responder unit dispatched and logged.');
     } catch (error) {
       console.error('Error dispatching responder:', error);
-      showToast('Failed to dispatch responder.', 'error');
+      setDispatchError('Network error while dispatching responder. Please try again.');
     } finally {
       setDispatching(false);
     }
@@ -185,8 +219,15 @@ function IncidentDetail({ role = 'eoc' }) {
         <div className="actions">
           {!isEditing && (
             <>
-              <button className="btn-secondary" onClick={() => setIsEditing(true)}>
-                <FiEdit2 /> Edit
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => {
+                  setSaveError('');
+                  setIsEditing(true);
+                }}
+              >
+                <FiEdit2 aria-hidden="true" /> Edit
               </button>
               <button className="btn-danger" onClick={handleDelete}>
                 <FiTrash2 /> Delete
@@ -218,69 +259,94 @@ function IncidentDetail({ role = 'eoc' }) {
       )}
 
       {isEditing ? (
-        <div className="edit-form">
-          <div className="form-group">
-            <label>Title</label>
-            <input
-              value={formData.title || ''}
-              onChange={(e) => setFormData({ ...formData, title: e.target.value })}
+        <form className="edit-form" onSubmit={handleSave}>
+          <FormField
+            label="Title"
+            name="title"
+            value={formData.title || ''}
+            onChange={(e) => setFormData({ ...formData, title: e.target.value })}
+            required
+          />
+          <div className="form-row">
+            <FormSelect
+              label="Category"
+              name="category"
+              value={formData.category || 'other'}
+              onChange={(e) => setFormData({ ...formData, category: e.target.value })}
+            >
+              <option value="flood">Flood</option>
+              <option value="earthquake">Earthquake</option>
+              <option value="fire">Fire</option>
+              <option value="conflict">Conflict</option>
+              <option value="displacement">Displacement</option>
+              <option value="disease">Disease</option>
+              <option value="infrastructure">Infrastructure</option>
+              <option value="other">Other</option>
+            </FormSelect>
+            <FormSelect
+              label="Severity"
+              name="severity"
+              value={formData.severity || 'medium'}
+              onChange={(e) => setFormData({ ...formData, severity: e.target.value })}
+            >
+              <option value="low">Low</option>
+              <option value="medium">Medium</option>
+              <option value="high">High</option>
+              <option value="critical">Critical</option>
+            </FormSelect>
+            <FormSelect
+              label="Status"
+              name="status"
+              value={formData.status || 'reported'}
+              onChange={(e) => setFormData({ ...formData, status: e.target.value })}
+            >
+              <option value="reported">Reported</option>
+              <option value="verified">Verified</option>
+              <option value="responding">Responding</option>
+              <option value="resolved">Resolved</option>
+            </FormSelect>
+          </div>
+          <FormTextarea
+            label="Description"
+            name="description"
+            value={formData.description || ''}
+            onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+          />
+          <div className="form-row">
+            <FormField
+              label="Latitude"
+              type="number"
+              name="latitude"
+              step="0.00001"
+              value={formData.latitude ?? ''}
+              onChange={(e) => setFormData({ ...formData, latitude: e.target.value })}
+            />
+            <FormField
+              label="Longitude"
+              type="number"
+              name="longitude"
+              step="0.00001"
+              value={formData.longitude ?? ''}
+              onChange={(e) => setFormData({ ...formData, longitude: e.target.value })}
             />
           </div>
+          <FormAlert message={saveError} />
           <div className="form-row">
-            <div className="form-group">
-              <label>Category</label>
-              <select value={formData.category || 'other'} onChange={(e) => setFormData({ ...formData, category: e.target.value })}>
-                <option value="flood">Flood</option>
-                <option value="earthquake">Earthquake</option>
-                <option value="fire">Fire</option>
-                <option value="conflict">Conflict</option>
-                <option value="displacement">Displacement</option>
-                <option value="disease">Disease</option>
-                <option value="infrastructure">Infrastructure</option>
-                <option value="other">Other</option>
-              </select>
-            </div>
-            <div className="form-group">
-              <label>Severity</label>
-              <select value={formData.severity || 'medium'} onChange={(e) => setFormData({ ...formData, severity: e.target.value })}>
-                <option value="low">Low</option>
-                <option value="medium">Medium</option>
-                <option value="high">High</option>
-                <option value="critical">Critical</option>
-              </select>
-            </div>
-            <div className="form-group">
-              <label>Status</label>
-              <select value={formData.status || 'reported'} onChange={(e) => setFormData({ ...formData, status: e.target.value })}>
-                <option value="reported">Reported</option>
-                <option value="verified">Verified</option>
-                <option value="responding">Responding</option>
-                <option value="resolved">Resolved</option>
-              </select>
-            </div>
+            <button type="submit" className="btn-primary" disabled={saving}>
+              {saving ? 'Saving...' : 'Save Changes'}
+            </button>
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => {
+                setSaveError('');
+                setIsEditing(false);
+              }}
+            >
+              Cancel
+            </button>
           </div>
-          <div className="form-group">
-            <label>Description</label>
-            <textarea
-              value={formData.description || ''}
-              onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-            />
-          </div>
-          <div className="form-row">
-            <div className="form-group">
-              <label>Latitude</label>
-              <input type="number" step="0.00001" value={formData.latitude ?? ''} onChange={(e) => setFormData({ ...formData, latitude: e.target.value })} />
-            </div>
-            <div className="form-group">
-              <label>Longitude</label>
-              <input type="number" step="0.00001" value={formData.longitude ?? ''} onChange={(e) => setFormData({ ...formData, longitude: e.target.value })} />
-            </div>
-          </div>
-          <div className="form-row">
-            <button className="btn-primary" onClick={handleSave}>Save Changes</button>
-            <button className="btn-secondary" onClick={() => setIsEditing(false)}>Cancel</button>
-          </div>
-        </div>
+        </form>
       ) : (
         <div className="detail-content">
           <div className="info-grid">
@@ -375,60 +441,56 @@ function IncidentDetail({ role = 'eoc' }) {
             <form className="dispatch-form" onSubmit={handleDispatch}>
               <h4>Dispatch New Unit</h4>
               <div className="form-row">
-                <div className="form-group">
-                  <label>Unit / Team Name *</label>
-                  <input
-                    required
-                    placeholder="e.g., Bulawayo Fire Tender #4"
-                    value={dispatchForm.responder_name}
-                    onChange={(e) => setDispatchForm({ ...dispatchForm, responder_name: e.target.value })}
-                  />
-                </div>
-                <div className="form-group">
-                  <label>Response Type</label>
-                  <select
-                    value={dispatchForm.response_type}
-                    onChange={(e) => setDispatchForm({ ...dispatchForm, response_type: e.target.value })}
-                  >
-                    <option value="Search & Rescue">Search & Rescue</option>
-                    <option value="Medical & Triage">Medical & Triage</option>
-                    <option value="Firefighting">Firefighting</option>
-                    <option value="Infrastructure Repair">Infrastructure Repair</option>
-                    <option value="Humanitarian Aid">Humanitarian Aid</option>
-                    <option value="Power Restoration">Power Restoration</option>
-                  </select>
-                </div>
-                <div className="form-group">
-                  <label>Personnel Count</label>
-                  <input
-                    type="number"
-                    min="1"
-                    max="200"
-                    value={dispatchForm.team_size}
-                    onChange={(e) => setDispatchForm({ ...dispatchForm, team_size: e.target.value })}
-                  />
-                </div>
+                <FormField
+                  label="Unit / Team Name"
+                  name="responder_name"
+                  required
+                  placeholder="e.g., Bulawayo Fire Tender #4"
+                  value={dispatchForm.responder_name}
+                  onChange={(e) => setDispatchForm({ ...dispatchForm, responder_name: e.target.value })}
+                />
+                <FormSelect
+                  label="Response Type"
+                  name="response_type"
+                  value={dispatchForm.response_type}
+                  onChange={(e) => setDispatchForm({ ...dispatchForm, response_type: e.target.value })}
+                >
+                  <option value="Search & Rescue">Search & Rescue</option>
+                  <option value="Medical & Triage">Medical & Triage</option>
+                  <option value="Firefighting">Firefighting</option>
+                  <option value="Infrastructure Repair">Infrastructure Repair</option>
+                  <option value="Humanitarian Aid">Humanitarian Aid</option>
+                  <option value="Power Restoration">Power Restoration</option>
+                </FormSelect>
+                <FormField
+                  label="Personnel Count"
+                  name="team_size"
+                  type="number"
+                  min="1"
+                  max="200"
+                  value={dispatchForm.team_size}
+                  onChange={(e) => setDispatchForm({ ...dispatchForm, team_size: e.target.value })}
+                />
               </div>
               <div className="form-row">
-                <div className="form-group">
-                  <label>Resources / Equipment</label>
-                  <input
-                    placeholder="e.g., 1 ambulance, medical trauma kits"
-                    value={dispatchForm.resources_deployed}
-                    onChange={(e) => setDispatchForm({ ...dispatchForm, resources_deployed: e.target.value })}
-                  />
-                </div>
-                <div className="form-group">
-                  <label>Dispatch Notes</label>
-                  <input
-                    placeholder="ETA or field instructions"
-                    value={dispatchForm.notes}
-                    onChange={(e) => setDispatchForm({ ...dispatchForm, notes: e.target.value })}
-                  />
-                </div>
+                <FormField
+                  label="Resources / Equipment"
+                  name="resources_deployed"
+                  placeholder="e.g., 1 ambulance, medical trauma kits"
+                  value={dispatchForm.resources_deployed}
+                  onChange={(e) => setDispatchForm({ ...dispatchForm, resources_deployed: e.target.value })}
+                />
+                <FormField
+                  label="Dispatch Notes"
+                  name="notes"
+                  placeholder="ETA or field instructions"
+                  value={dispatchForm.notes}
+                  onChange={(e) => setDispatchForm({ ...dispatchForm, notes: e.target.value })}
+                />
               </div>
+              <FormAlert message={dispatchError} />
               <button type="submit" className="btn-primary dispatch-btn" disabled={dispatching}>
-                <FiSend /> {dispatching ? 'Dispatching...' : 'Deploy Responder Unit'}
+                <FiSend aria-hidden="true" /> {dispatching ? 'Dispatching...' : 'Deploy Responder Unit'}
               </button>
             </form>
           </div>
