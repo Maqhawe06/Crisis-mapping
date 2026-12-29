@@ -2,9 +2,18 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { MapContainer, TileLayer, Marker, Circle } from 'react-leaflet';
 import './IncidentDetail.css';
-import { FiArrowLeft, FiEdit2, FiTrash2, FiSend, FiCheckCircle, FiAlertCircle, FiUsers } from 'react-icons/fi';
+import { FiArrowLeft, FiEdit2, FiTrash2, FiSend, FiCheckCircle, FiAlertCircle, FiUsers, FiCheck } from 'react-icons/fi';
 
 const STATUS_STEPS = ['reported', 'verified', 'responding', 'resolved'];
+const RESPONSE_TYPES = [
+  'Search & Rescue',
+  'Medical & Triage',
+  'Firefighting',
+  'Infrastructure Repair',
+  'Humanitarian Aid',
+  'Power Restoration',
+];
+const RESPONSE_STATUSES = ['active', 'standby', 'completed', 'demobilized'];
 
 function IncidentDetail({ role = 'eoc' }) {
   const { id } = useParams();
@@ -24,6 +33,15 @@ function IncidentDetail({ role = 'eoc' }) {
   });
   const [dispatching, setDispatching] = useState(false);
   const [feedback, setFeedback] = useState(null);
+  const [editingRespId, setEditingRespId] = useState(null);
+  const [respEditForm, setRespEditForm] = useState({
+    response_type: 'Search & Rescue',
+    status: 'active',
+    resources_deployed: '',
+    notes: '',
+  });
+  const [savingRespId, setSavingRespId] = useState(null);
+  const isPublic = (role || 'eoc') === 'public';
 
   const fetchIncident = useCallback(async () => {
     try {
@@ -104,10 +122,16 @@ function IncidentDetail({ role = 'eoc' }) {
       setDispatching(true);
       const response = await fetch(`/api/incidents/${id}/responses`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-role': role || 'eoc',
+        },
         body: JSON.stringify(dispatchForm),
       });
-      if (!response.ok) throw new Error('Dispatch failed');
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body.error || 'Dispatch failed');
+      }
       setDispatchForm({
         responder_name: '',
         response_type: 'Search & Rescue',
@@ -119,9 +143,94 @@ function IncidentDetail({ role = 'eoc' }) {
       showToast('Responder unit dispatched and logged.');
     } catch (error) {
       console.error('Error dispatching responder:', error);
-      showToast('Failed to dispatch responder.', 'error');
+      showToast(error.message || 'Failed to dispatch responder.', 'error');
     } finally {
       setDispatching(false);
+    }
+  };
+
+  const startRespEdit = (resp) => {
+    setEditingRespId(resp.id);
+    setRespEditForm({
+      response_type: resp.response_type || 'Search & Rescue',
+      status: resp.status || 'active',
+      resources_deployed: resp.resources_deployed || '',
+      notes: resp.notes || '',
+    });
+  };
+
+  const handleRespSave = async (respId) => {
+    try {
+      setSavingRespId(respId);
+      const response = await fetch(`/api/incidents/${id}/responses/${respId}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-role': role || 'eoc',
+        },
+        body: JSON.stringify(respEditForm),
+      });
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body.error || 'Update failed');
+      }
+      setEditingRespId(null);
+      await fetchIncident();
+      showToast('Responder unit updated.');
+    } catch (error) {
+      console.error('Error updating responder:', error);
+      showToast(error.message || 'Failed to update responder.', 'error');
+    } finally {
+      setSavingRespId(null);
+    }
+  };
+
+  const handleRespDemobilize = async (resp) => {
+    try {
+      setSavingRespId(resp.id);
+      const response = await fetch(`/api/incidents/${id}/responses/${resp.id}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-role': role || 'eoc',
+        },
+        body: JSON.stringify({ status: 'demobilized' }),
+      });
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body.error || 'Demobilize failed');
+      }
+      if (editingRespId === resp.id) setEditingRespId(null);
+      await fetchIncident();
+      showToast(`${resp.responder_name} marked demobilized.`);
+    } catch (error) {
+      console.error('Error demobilizing responder:', error);
+      showToast(error.message || 'Failed to demobilize responder.', 'error');
+    } finally {
+      setSavingRespId(null);
+    }
+  };
+
+  const handleRespDelete = async (resp) => {
+    if (!window.confirm(`Remove responder unit "${resp.responder_name}"?`)) return;
+    try {
+      setSavingRespId(resp.id);
+      const response = await fetch(`/api/incidents/${id}/responses/${resp.id}`, {
+        method: 'DELETE',
+        headers: { 'x-role': role || 'eoc' },
+      });
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body.error || 'Remove failed');
+      }
+      if (editingRespId === resp.id) setEditingRespId(null);
+      await fetchIncident();
+      showToast(`${resp.responder_name} removed.`);
+    } catch (error) {
+      console.error('Error deleting responder:', error);
+      showToast(error.message || 'Failed to remove responder.', 'error');
+    } finally {
+      setSavingRespId(null);
     }
   };
 
@@ -357,80 +466,181 @@ function IncidentDetail({ role = 'eoc' }) {
 
             {incident.responses && incident.responses.length > 0 && (
               <div className="responses-list">
-                {incident.responses.map((resp) => (
-                  <div key={resp.id} className="response-card">
-                    <div className="response-top">
-                      <strong>{resp.responder_name}</strong>
-                      <span className="response-type-tag">{resp.response_type}</span>
+                {incident.responses.map((resp) => {
+                  const respStatus = resp.status || 'active';
+                  const isEditingResp = editingRespId === resp.id;
+                  const isSavingResp = savingRespId === resp.id;
+
+                  return (
+                    <div key={resp.id} className={`response-card ${isEditingResp ? 'response-card-editing' : ''}`}>
+                      <div className="response-top">
+                        <strong>{resp.responder_name}</strong>
+                        <div className="response-badges">
+                          <span className="response-type-tag">{resp.response_type}</span>
+                          <span className={`resp-status-badge status-${respStatus}`}>{respStatus}</span>
+                        </div>
+                      </div>
+
+                      {isEditingResp ? (
+                        <div className="resp-inline-form">
+                          <div className="resp-inline-row">
+                            <select
+                              value={respEditForm.response_type}
+                              onChange={(e) => setRespEditForm({ ...respEditForm, response_type: e.target.value })}
+                              aria-label="Edit response sector"
+                            >
+                              {!RESPONSE_TYPES.includes(respEditForm.response_type) && respEditForm.response_type && (
+                                <option value={respEditForm.response_type}>{respEditForm.response_type}</option>
+                              )}
+                              {RESPONSE_TYPES.map((rt) => (
+                                <option key={rt} value={rt}>{rt}</option>
+                              ))}
+                            </select>
+                            <select
+                              value={respEditForm.status}
+                              onChange={(e) => setRespEditForm({ ...respEditForm, status: e.target.value })}
+                              aria-label="Edit responder status"
+                            >
+                              {RESPONSE_STATUSES.map((st) => (
+                                <option key={st} value={st}>{st}</option>
+                              ))}
+                            </select>
+                          </div>
+                          <input
+                            type="text"
+                            placeholder="Resources deployed"
+                            aria-label="Edit resources deployed"
+                            value={respEditForm.resources_deployed}
+                            onChange={(e) => setRespEditForm({ ...respEditForm, resources_deployed: e.target.value })}
+                          />
+                          <input
+                            type="text"
+                            placeholder="Field notes"
+                            aria-label="Edit responder notes"
+                            value={respEditForm.notes}
+                            onChange={(e) => setRespEditForm({ ...respEditForm, notes: e.target.value })}
+                          />
+                          <div className="response-card-actions">
+                            <button
+                              type="button"
+                              className="resp-action-btn save"
+                              disabled={isSavingResp}
+                              onClick={() => handleRespSave(resp.id)}
+                            >
+                              <FiCheck /> {isSavingResp ? 'Saving...' : 'Save'}
+                            </button>
+                            <button
+                              type="button"
+                              className="resp-action-btn cancel"
+                              disabled={isSavingResp}
+                              onClick={() => setEditingRespId(null)}
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <>
+                          {resp.resources_deployed && (
+                            <p className="response-meta"><strong>Resources:</strong> {resp.resources_deployed}</p>
+                          )}
+                          {resp.notes && <p className="response-notes">{resp.notes}</p>}
+                          {!isPublic && (
+                            <div className="response-card-actions">
+                              <button
+                                type="button"
+                                className="resp-action-btn edit"
+                                disabled={isSavingResp}
+                                onClick={() => startRespEdit(resp)}
+                              >
+                                <FiEdit2 /> Edit
+                              </button>
+                              {respStatus !== 'demobilized' && (
+                                <button
+                                  type="button"
+                                  className="resp-action-btn demobilize"
+                                  disabled={isSavingResp}
+                                  onClick={() => handleRespDemobilize(resp)}
+                                >
+                                  Demobilize
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                className="resp-action-btn remove"
+                                disabled={isSavingResp}
+                                onClick={() => handleRespDelete(resp)}
+                              >
+                                <FiTrash2 /> Remove
+                              </button>
+                            </div>
+                          )}
+                        </>
+                      )}
                     </div>
-                    {resp.resources_deployed && (
-                      <p className="response-meta"><strong>Resources:</strong> {resp.resources_deployed}</p>
-                    )}
-                    {resp.notes && <p className="response-notes">{resp.notes}</p>}
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
 
-            <form className="dispatch-form" onSubmit={handleDispatch}>
-              <h4>Dispatch New Unit</h4>
-              <div className="form-row">
-                <div className="form-group">
-                  <label>Unit / Team Name *</label>
-                  <input
-                    required
-                    placeholder="e.g., Bulawayo Fire Tender #4"
-                    value={dispatchForm.responder_name}
-                    onChange={(e) => setDispatchForm({ ...dispatchForm, responder_name: e.target.value })}
-                  />
+            {!isPublic && (
+              <form className="dispatch-form" onSubmit={handleDispatch}>
+                <h4>Dispatch New Unit</h4>
+                <div className="form-row">
+                  <div className="form-group">
+                    <label>Unit / Team Name *</label>
+                    <input
+                      required
+                      placeholder="e.g., Bulawayo Fire Tender #4"
+                      value={dispatchForm.responder_name}
+                      onChange={(e) => setDispatchForm({ ...dispatchForm, responder_name: e.target.value })}
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label>Response Type</label>
+                    <select
+                      value={dispatchForm.response_type}
+                      onChange={(e) => setDispatchForm({ ...dispatchForm, response_type: e.target.value })}
+                    >
+                      {RESPONSE_TYPES.map((rt) => (
+                        <option key={rt} value={rt}>{rt}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="form-group">
+                    <label>Personnel Count</label>
+                    <input
+                      type="number"
+                      min="1"
+                      max="200"
+                      value={dispatchForm.team_size}
+                      onChange={(e) => setDispatchForm({ ...dispatchForm, team_size: e.target.value })}
+                    />
+                  </div>
                 </div>
-                <div className="form-group">
-                  <label>Response Type</label>
-                  <select
-                    value={dispatchForm.response_type}
-                    onChange={(e) => setDispatchForm({ ...dispatchForm, response_type: e.target.value })}
-                  >
-                    <option value="Search & Rescue">Search & Rescue</option>
-                    <option value="Medical & Triage">Medical & Triage</option>
-                    <option value="Firefighting">Firefighting</option>
-                    <option value="Infrastructure Repair">Infrastructure Repair</option>
-                    <option value="Humanitarian Aid">Humanitarian Aid</option>
-                    <option value="Power Restoration">Power Restoration</option>
-                  </select>
+                <div className="form-row">
+                  <div className="form-group">
+                    <label>Resources / Equipment</label>
+                    <input
+                      placeholder="e.g., 1 ambulance, medical trauma kits"
+                      value={dispatchForm.resources_deployed}
+                      onChange={(e) => setDispatchForm({ ...dispatchForm, resources_deployed: e.target.value })}
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label>Dispatch Notes</label>
+                    <input
+                      placeholder="ETA or field instructions"
+                      value={dispatchForm.notes}
+                      onChange={(e) => setDispatchForm({ ...dispatchForm, notes: e.target.value })}
+                    />
+                  </div>
                 </div>
-                <div className="form-group">
-                  <label>Personnel Count</label>
-                  <input
-                    type="number"
-                    min="1"
-                    max="200"
-                    value={dispatchForm.team_size}
-                    onChange={(e) => setDispatchForm({ ...dispatchForm, team_size: e.target.value })}
-                  />
-                </div>
-              </div>
-              <div className="form-row">
-                <div className="form-group">
-                  <label>Resources / Equipment</label>
-                  <input
-                    placeholder="e.g., 1 ambulance, medical trauma kits"
-                    value={dispatchForm.resources_deployed}
-                    onChange={(e) => setDispatchForm({ ...dispatchForm, resources_deployed: e.target.value })}
-                  />
-                </div>
-                <div className="form-group">
-                  <label>Dispatch Notes</label>
-                  <input
-                    placeholder="ETA or field instructions"
-                    value={dispatchForm.notes}
-                    onChange={(e) => setDispatchForm({ ...dispatchForm, notes: e.target.value })}
-                  />
-                </div>
-              </div>
-              <button type="submit" className="btn-primary dispatch-btn" disabled={dispatching}>
-                <FiSend /> {dispatching ? 'Dispatching...' : 'Deploy Responder Unit'}
-              </button>
-            </form>
+                <button type="submit" className="btn-primary dispatch-btn" disabled={dispatching}>
+                  <FiSend /> {dispatching ? 'Dispatching...' : 'Deploy Responder Unit'}
+                </button>
+              </form>
+            )}
           </div>
 
           {incident.activity && incident.activity.length > 0 && (

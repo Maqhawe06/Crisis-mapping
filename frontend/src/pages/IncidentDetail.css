@@ -370,6 +370,105 @@
   color: #566573;
 }
 
+.response-card-editing {
+  background: #fef9e7;
+  border-color: #f9e79f;
+}
+
+.response-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.resp-status-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: white;
+}
+
+.resp-status-badge.status-active { background: #1e8449; }
+.resp-status-badge.status-standby { background: #d68910; }
+.resp-status-badge.status-completed { background: #2980b9; }
+.resp-status-badge.status-demobilized { background: #7f8c8d; }
+
+.response-card-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid #e5e8e8;
+}
+
+.resp-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border-radius: 5px;
+  border: none;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.resp-action-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.resp-action-btn.edit {
+  background: #ebf5fb;
+  color: #1f618d;
+}
+
+.resp-action-btn.demobilize {
+  background: #fef5e7;
+  color: #b9770e;
+}
+
+.resp-action-btn.remove {
+  background: #fdedec;
+  color: #c0392b;
+}
+
+.resp-action-btn.save {
+  background: #1e8449;
+  color: white;
+}
+
+.resp-action-btn.cancel {
+  background: #ecf0f1;
+  color: #2c3e50;
+}
+
+.resp-inline-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.resp-inline-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.resp-inline-form input,
+.resp-inline-form select {
+  padding: 7px 9px;
+  border: 1px solid #bdc3c7;
+  border-radius: 5px;
+  font-size: 13px;
+  font-family: inherit;
+}
+
 .dispatch-form {
   background: #fbfcfc;
   border: 1px solid #e5e8e8;

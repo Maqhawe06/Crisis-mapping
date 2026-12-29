@@ -117,13 +117,15 @@ router.get('/coordination/3w', async (req, res) => {
       WHERE status != 'resolved'
     `);
 
+    const publicMode = isPublicView(req);
     const uniqueOrgs = new Set(deploymentsRes.rows.map((d) => d.who_organization));
+    const gaps = publicMode ? gapsRes.rows.map(redactForPublic) : gapsRes.rows;
 
     res.json({
       summary: {
         active_deployments: deploymentsRes.rows.length,
         partner_organizations: uniqueOrgs.size,
-        unserved_gap_incidents: gapsRes.rows.length,
+        unserved_gap_incidents: gaps.length,
         sadd: saddRes.rows[0] || {
           total_affected: 0,
           total_women: 0,
@@ -133,7 +135,7 @@ router.get('/coordination/3w', async (req, res) => {
         },
       },
       deployments: deploymentsRes.rows,
-      gaps: gapsRes.rows,
+      gaps,
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -180,9 +182,93 @@ router.get('/export/hxl', async (req, res) => {
   }
 });
 
+// GET HXL-Tagged 3W Operational Presence CSV Export (UN OCHA / HDX compatible)
+router.get('/export/hxl-3w', async (req, res) => {
+  try {
+    const result = await pool.query(`
+      SELECT
+        r.id as response_id,
+        r.responder_name,
+        r.response_type,
+        r.status as response_status,
+        r.resources_deployed,
+        r.notes,
+        r.created_at as deployed_at,
+        i.id as incident_id,
+        i.title as incident_title,
+        i.category,
+        i.location_name,
+        i.latitude,
+        i.longitude,
+        i.affected_people,
+        i.reported_by,
+        i.reporter_type,
+        i.reporter_organization,
+        i.reporter_contact,
+        i.reporter_email
+      FROM responses r
+      JOIN incidents i ON r.incident_id = i.id
+      ORDER BY r.created_at DESC
+    `);
+
+    const publicMode = isPublicView(req);
+    const rows = publicMode ? result.rows.map(redactForPublic) : result.rows;
+
+    const headers = [
+      'Organization',
+      'Sector',
+      'Location',
+      'Status',
+      'Resources / Capacity',
+      'Affected Population',
+      'Incident / Event',
+      'Deployment Start Date',
+      'Latitude',
+      'Longitude',
+    ];
+    const hxlTags = [
+      '#org+name',
+      '#sector',
+      '#loc+name',
+      '#status',
+      '#capacity',
+      '#affected',
+      '#event+name',
+      '#date+start',
+      '#geo+lat',
+      '#geo+lon',
+    ];
+
+    const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const lines = [
+      headers.map(esc).join(','),
+      hxlTags.map(esc).join(','),
+      ...rows.map((row) => [
+        row.responder_name,
+        row.response_type,
+        row.location_name,
+        row.response_status || 'active',
+        row.resources_deployed || '',
+        row.affected_people || 0,
+        row.incident_title,
+        row.deployed_at,
+        row.latitude,
+        row.longitude,
+      ].map(esc).join(','))
+    ];
+
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename=crisis_3w_hxl_export_${new Date().toISOString().split('T')[0]}.csv`);
+    res.send(lines.join('\r\n'));
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // GET 1-Click Executive Situation Report (SitRep) PDF
 router.get('/export/sitrep', async (req, res) => {
   try {
+    const publicMode = isPublicView(req);
     const [incidentsRes, responsesRes] = await Promise.all([
       pool.query('SELECT * FROM incidents ORDER BY created_at DESC'),
       pool.query(`
@@ -193,7 +279,7 @@ router.get('/export/sitrep', async (req, res) => {
       `)
     ]);
 
-    const incidents = incidentsRes.rows;
+    const incidents = publicMode ? incidentsRes.rows.map(redactForPublic) : incidentsRes.rows;
     const responses = responsesRes.rows;
     const active = incidents.filter((i) => i.status !== 'resolved');
     const critical = active.filter((i) => i.severity === 'critical');
@@ -217,7 +303,11 @@ router.get('/export/sitrep', async (req, res) => {
     doc.rect(0, 0, doc.page.width, 86).fill('#1b2631');
     doc.fillColor('#ffffff').fontSize(20).font('Helvetica-Bold').text('EXECUTIVE SITUATION REPORT (SitRep)', 45, 24);
     doc.fontSize(10).font('Helvetica').fillColor('#d5dbdb')
-      .text(`Crisis Mapping Emergency Operations Centre  |  Generated: ${new Date().toUTCString()}`, 45, 52);
+      .text(
+        `Crisis Mapping Emergency Operations Centre  |  Generated: ${new Date().toUTCString()}${publicMode ? '  |  Public Redacted Edition (Do No Harm)' : ''}`,
+        45,
+        52
+      );
 
     doc.moveDown(2.5);
     doc.fillColor('#2c3e50');
@@ -501,8 +591,14 @@ router.patch('/:id/status', async (req, res) => {
   }
 });
 
+const ALLOWED_RESPONSE_STATUSES = ['active', 'standby', 'completed', 'demobilized'];
+
 // POST deploy responder unit to incident
 router.post('/:id/responses', async (req, res) => {
+  if (isPublicView(req)) {
+    return res.status(403).json({ error: 'Public view is read-only. Responder dispatch is restricted.' });
+  }
+
   try {
     const { id } = req.params;
     const { responder_name, response_type, resources_deployed, notes, team_size = 4 } = req.body;
@@ -541,6 +637,107 @@ router.post('/:id/responses', async (req, res) => {
     );
 
     res.status(201).json(responseRow.rows[0]);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// PATCH update responder unit status, sector, resources, or notes
+router.patch('/:id/responses/:responseId', async (req, res) => {
+  if (isPublicView(req)) {
+    return res.status(403).json({ error: 'Public view is read-only. Responder updates are restricted.' });
+  }
+
+  try {
+    const { id, responseId } = req.params;
+    const { status, resources_deployed, notes, response_type, responder_name } = req.body || {};
+
+    if (status !== undefined && status !== null && !ALLOWED_RESPONSE_STATUSES.includes(status)) {
+      return res.status(400).json({
+        error: `Invalid status value. Allowed values: ${ALLOWED_RESPONSE_STATUSES.join(', ')}`,
+      });
+    }
+
+    if (response_type !== undefined && response_type !== null && !String(response_type).trim()) {
+      return res.status(400).json({ error: 'response_type cannot be empty' });
+    }
+
+    if (responder_name !== undefined && responder_name !== null && !String(responder_name).trim()) {
+      return res.status(400).json({ error: 'responder_name cannot be empty' });
+    }
+
+    const existingRes = await pool.query(
+      'SELECT * FROM responses WHERE id = $1 AND incident_id = $2',
+      [responseId, id]
+    );
+    if (existingRes.rows.length === 0) {
+      return res.status(404).json({ error: 'Responder deployment not found' });
+    }
+
+    const existing = existingRes.rows[0];
+    const nextStatus = status !== undefined && status !== null ? status : existing.status;
+    const nextResources = resources_deployed !== undefined && resources_deployed !== null ? resources_deployed : existing.resources_deployed;
+    const nextNotes = notes !== undefined && notes !== null ? notes : existing.notes;
+    const nextType = response_type !== undefined && response_type !== null ? String(response_type).trim() : existing.response_type;
+    const nextName = responder_name !== undefined && responder_name !== null ? String(responder_name).trim() : existing.responder_name;
+
+    const updatedRes = await pool.query(
+      `UPDATE responses
+       SET status = $1,
+           resources_deployed = $2,
+           notes = $3,
+           response_type = $4,
+           responder_name = $5,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = $6 AND incident_id = $7
+       RETURNING *`,
+      [nextStatus, nextResources, nextNotes, nextType, nextName, responseId, id]
+    );
+
+    const updated = updatedRes.rows[0];
+    const action = nextStatus === 'demobilized' && existing.status !== 'demobilized'
+      ? 'RESPONDER_DEMOBILIZED'
+      : 'RESPONDER_UPDATED';
+
+    await pool.query(
+      'INSERT INTO activity_log (incident_id, action, details) VALUES ($1, $2, $3)',
+      [
+        id,
+        action,
+        `${updated.responder_name} (${updated.response_type}) updated: status=${updated.status}${updated.resources_deployed ? `, resources=${updated.resources_deployed}` : ''}`,
+      ]
+    );
+
+    res.json(updated);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// DELETE remove responder unit deployment
+router.delete('/:id/responses/:responseId', async (req, res) => {
+  if (isPublicView(req)) {
+    return res.status(403).json({ error: 'Public view is read-only. Responder removal is restricted.' });
+  }
+
+  try {
+    const { id, responseId } = req.params;
+    const deletedRes = await pool.query(
+      'DELETE FROM responses WHERE id = $1 AND incident_id = $2 RETURNING *',
+      [responseId, id]
+    );
+
+    if (deletedRes.rows.length === 0) {
+      return res.status(404).json({ error: 'Responder deployment not found' });
+    }
+
+    const removed = deletedRes.rows[0];
+    await pool.query(
+      'INSERT INTO activity_log (incident_id, action, details) VALUES ($1, $2, $3)',
+      [id, 'RESPONDER_REMOVED', `${removed.responder_name} (${removed.response_type}) removed from deployment`]
+    );
+
+    res.json({ message: 'Responder deployment deleted', id: removed.id, deleted: removed });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
