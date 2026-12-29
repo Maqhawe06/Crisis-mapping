@@ -37,6 +37,15 @@ export async function parseApiErrorResponse(response) {
   }
 
   const messages = [];
+  const fieldErrors = {};
+
+  if (data?.fieldErrors && typeof data.fieldErrors === 'object') {
+    Object.entries(data.fieldErrors).forEach(([field, msg]) => {
+      if (field && typeof msg === 'string' && msg.trim()) {
+        fieldErrors[field] = msg.trim();
+      }
+    });
+  }
 
   if (Array.isArray(data?.errors) && data.errors.length > 0) {
     for (const item of data.errors) {
@@ -46,15 +55,23 @@ export async function parseApiErrorResponse(response) {
       }
       if (item && typeof item === 'object') {
         const rawMsg = typeof item.msg === 'string' ? item.msg.trim() : typeof item.message === 'string' ? item.message.trim() : '';
-        const field = item.path || item.param || '';
+        const field = item.field || item.path || item.param || '';
         const label = formatFieldLabel(field);
+        let resolvedMsg = '';
 
         if (rawMsg && rawMsg.toLowerCase() !== 'invalid value') {
-          messages.push(rawMsg);
+          resolvedMsg = rawMsg;
         } else if (label) {
-          messages.push(`${label} is invalid`);
+          resolvedMsg = `${label} is invalid`;
         } else if (rawMsg) {
-          messages.push(rawMsg);
+          resolvedMsg = rawMsg;
+        }
+
+        if (resolvedMsg) {
+          messages.push(resolvedMsg);
+          if (field && !fieldErrors[field]) {
+            fieldErrors[field] = resolvedMsg;
+          }
         }
       }
     }
@@ -76,6 +93,7 @@ export async function parseApiErrorResponse(response) {
     status,
     messages: uniqueMessages,
     summary: uniqueMessages.join('; '),
+    fieldErrors,
   };
 }
 

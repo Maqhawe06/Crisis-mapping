@@ -1,7 +1,19 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import './ReportIncident.css';
-import { FiMapPin, FiUser, FiPhone, FiMail, FiMessageSquare, FiWifiOff, FiWifi, FiRefreshCw, FiUsers } from 'react-icons/fi';
+import {
+  FiMapPin,
+  FiUser,
+  FiPhone,
+  FiMail,
+  FiMessageSquare,
+  FiWifiOff,
+  FiWifi,
+  FiRefreshCw,
+  FiUsers,
+  FiSave,
+  FiTrash2,
+} from 'react-icons/fi';
 import Map from './Map';
 import { reverseGeocode, formatAddress } from '../utils/geocoding';
 import {
@@ -42,9 +54,114 @@ const SAMPLE_MESSAGES = {
   sn: 'CHIMBI CHIMBI: Mvura yakawanda yaputsa pombi huru kuCowdray Park pedyo nechikoro. Vanhu vanosvika 400 kusanganisira madzimai 120 nevana 85 havana mvura yakachena, kune njodzi yekolera!',
 };
 
+const DRAFT_STORAGE_KEY = 'crisis_mapping_report_draft_v1';
+const ALLOWED_CATEGORIES = ['flood', 'earthquake', 'fire', 'conflict', 'displacement', 'disease', 'infrastructure', 'other'];
+const ALLOWED_SEVERITIES = ['low', 'medium', 'high', 'critical'];
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function hasDraftContent(data) {
+  return Object.keys(INITIAL_FORM_DATA).some(
+    (key) => String(data[key] ?? '') !== String(INITIAL_FORM_DATA[key] ?? '')
+  );
+}
+
+function loadSavedDraft() {
+  try {
+    const raw = localStorage.getItem(DRAFT_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || !parsed.formData) {
+      localStorage.removeItem(DRAFT_STORAGE_KEY);
+      return null;
+    }
+    const mergedFormData = { ...INITIAL_FORM_DATA, ...parsed.formData };
+    if (!hasDraftContent(mergedFormData) && !parsed.hadPhoto) {
+      return null;
+    }
+    return {
+      formData: mergedFormData,
+      hadPhoto: Boolean(parsed.hadPhoto),
+      photoName: typeof parsed.photoName === 'string' ? parsed.photoName : null,
+      savedAt: parsed.savedAt || null,
+    };
+  } catch {
+    try {
+      localStorage.removeItem(DRAFT_STORAGE_KEY);
+    } catch {
+      // Ignore storage cleanup errors
+    }
+    return null;
+  }
+}
+
+function clearSavedDraft() {
+  try {
+    localStorage.removeItem(DRAFT_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function validateReportForm(data) {
+  const errors = {};
+
+  if (!String(data.title || '').trim()) {
+    errors.title = 'Incident title is required.';
+  }
+  if (!ALLOWED_CATEGORIES.includes(data.category)) {
+    errors.category = 'Please select a valid category.';
+  }
+  if (!ALLOWED_SEVERITIES.includes(data.severity)) {
+    errors.severity = 'Please select a valid severity.';
+  }
+  if (!String(data.location_name || '').trim()) {
+    errors.location_name = 'Location name is required.';
+  }
+
+  const latStr = String(data.latitude ?? '').trim();
+  const latNum = Number(latStr);
+  if (latStr === '' || !Number.isFinite(latNum) || latNum < -90 || latNum > 90) {
+    errors.latitude = 'Latitude must be a number between -90 and 90.';
+  }
+
+  const lngStr = String(data.longitude ?? '').trim();
+  const lngNum = Number(lngStr);
+  if (lngStr === '' || !Number.isFinite(lngNum) || lngNum < -180 || lngNum > 180) {
+    errors.longitude = 'Longitude must be a number between -180 and 180.';
+  }
+
+  if (!String(data.reported_by || '').trim()) {
+    errors.reported_by = 'Reporter name is required.';
+  }
+
+  const contact = String(data.reporter_contact || '').trim();
+  if (contact && contact.length > 20) {
+    errors.reporter_contact = 'Contact number must be 20 characters or fewer.';
+  }
+
+  const email = String(data.reporter_email || '').trim();
+  if (email && !EMAIL_REGEX.test(email)) {
+    errors.reporter_email = 'Please enter a valid email address.';
+  }
+
+  return errors;
+}
+
 function ReportIncident({ onIncidentCreated }) {
   const navigate = useNavigate();
-  const [formData, setFormData] = useState(INITIAL_FORM_DATA);
+  const photoInputRef = useRef(null);
+  const [initialDraft] = useState(() => loadSavedDraft());
+
+  const [formData, setFormData] = useState(() =>
+    initialDraft ? initialDraft.formData : { ...INITIAL_FORM_DATA }
+  );
+  const [draftRestored, setDraftRestored] = useState(() => Boolean(initialDraft));
+  const [photoReattachPrompt, setPhotoReattachPrompt] = useState(() =>
+    initialDraft && initialDraft.hadPhoto
+      ? initialDraft.photoName || 'your previously selected photo'
+      : null
+  );
+  const [fieldErrors, setFieldErrors] = useState({});
   const [loading, setLoading] = useState(false);
   const [photoFile, setPhotoFile] = useState(null);
   const [showMap, setShowMap] = useState(false);
@@ -68,6 +185,30 @@ function ReportIncident({ onIncidentCreated }) {
     trackOutcome('report_started');
   }, []);
 
+  // Autosave form text fields and photo metadata (never binary data) to localStorage
+  useEffect(() => {
+    const shouldPersist = hasDraftContent(formData) || Boolean(photoFile) || Boolean(photoReattachPrompt);
+    if (!shouldPersist) {
+      clearSavedDraft();
+      return;
+    }
+    try {
+      const payload = {
+        formData,
+        hadPhoto: Boolean(photoFile || photoReattachPrompt),
+        photoName: photoFile
+          ? photoFile.name
+          : typeof photoReattachPrompt === 'string'
+            ? photoReattachPrompt
+            : null,
+        savedAt: new Date().toISOString(),
+      };
+      localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(payload));
+    } catch (err) {
+      console.warn('Could not save draft to localStorage:', err);
+    }
+  }, [formData, photoFile, photoReattachPrompt]);
+
   useEffect(() => {
     const handleOnline = async () => {
       setIsOnline(true);
@@ -90,22 +231,61 @@ function ReportIncident({ onIncidentCreated }) {
     };
   }, [onIncidentCreated]);
 
-  const handleChange = (e) => {
-    const { name, value, type } = e.target;
-    setFormData({
-      ...formData,
-      [name]: type === 'number' ? (value === '' ? 0 : parseFloat(value)) : value,
+  const clearFieldError = (fieldName) => {
+    setFieldErrors((prev) => {
+      if (!prev[fieldName]) return prev;
+      const next = { ...prev };
+      delete next[fieldName];
+      return next;
     });
   };
 
+  const handleChange = (e) => {
+    const { name, value, type } = e.target;
+    const isCoordField = name === 'latitude' || name === 'longitude';
+    const nextValue =
+      type === 'number' && !isCoordField
+        ? value === ''
+          ? 0
+          : parseFloat(value)
+        : value;
+
+    setFormData((prev) => ({
+      ...prev,
+      [name]: nextValue,
+    }));
+    clearFieldError(name);
+  };
+
   const handleFileChange = (e) => {
-    setPhotoFile(e.target.files[0]);
+    const file = e.target.files && e.target.files[0] ? e.target.files[0] : null;
+    setPhotoFile(file);
+    if (file) {
+      setPhotoReattachPrompt(null);
+    }
+  };
+
+  const handleClearDraft = () => {
+    clearSavedDraft();
+    setFormData({ ...INITIAL_FORM_DATA });
+    setPhotoFile(null);
+    setDraftRestored(false);
+    setPhotoReattachPrompt(null);
+    setFieldErrors({});
+    setSubmitAlert(null);
+    setEditingQueueId(null);
+    setParseNotice(null);
+    setParseMeta(null);
+    if (photoInputRef.current) {
+      photoInputRef.current.value = '';
+    }
   };
 
   const handleParseWhatsApp = async () => {
     if (!rawMessage.trim()) return;
     setParsing(true);
     setParseNotice(null);
+    setParseMeta(null);
     try {
       const response = await fetch('/api/incidents/parse-message', {
         method: 'POST',
@@ -130,6 +310,16 @@ function ReportIncident({ onIncidentCreated }) {
         affected_disabilities: parsed.affected_disabilities ?? prev.affected_disabilities,
         source_channel: 'whatsapp',
       }));
+      setFieldErrors((prev) => {
+        const next = { ...prev };
+        delete next.title;
+        delete next.category;
+        delete next.severity;
+        delete next.latitude;
+        delete next.longitude;
+        delete next.location_name;
+        return next;
+      });
       setParseMeta({
         engine: parsed.parser_engine,
         model: parsed.parser_model,
@@ -174,6 +364,7 @@ function ReportIncident({ onIncidentCreated }) {
     });
     setFormData(restored);
     setEditingQueueId(item._local_id || null);
+    setFieldErrors({});
     setSubmitAlert(null);
   };
 
@@ -188,11 +379,13 @@ function ReportIncident({ onIncidentCreated }) {
   const handleGetLocation = () => {
     if (navigator.geolocation) {
       navigator.geolocation.getCurrentPosition((position) => {
-        setFormData({
-          ...formData,
+        setFormData((prev) => ({
+          ...prev,
           latitude: position.coords.latitude,
           longitude: position.coords.longitude,
-        });
+        }));
+        clearFieldError('latitude');
+        clearFieldError('longitude');
       });
     }
   };
@@ -203,6 +396,8 @@ function ReportIncident({ onIncidentCreated }) {
       latitude: latlng.lat,
       longitude: latlng.lng,
     }));
+    clearFieldError('latitude');
+    clearFieldError('longitude');
 
     try {
       const geocodeResult = await reverseGeocode(latlng.lat, latlng.lng);
@@ -212,6 +407,7 @@ function ReportIncident({ onIncidentCreated }) {
           ...prev,
           location_name: locationName || `Lat: ${latlng.lat.toFixed(4)}, Lng: ${latlng.lng.toFixed(4)}`,
         }));
+        clearFieldError('location_name');
       }
     } catch (error) {
       console.error('Error during reverse geocoding:', error);
@@ -219,6 +415,7 @@ function ReportIncident({ onIncidentCreated }) {
         ...prev,
         location_name: `Lat: ${latlng.lat.toFixed(4)}, Lng: ${latlng.lng.toFixed(4)}`,
       }));
+      clearFieldError('location_name');
     }
 
     setShowMap(false);
@@ -243,6 +440,19 @@ function ReportIncident({ onIncidentCreated }) {
   };
 
   const submitReport = async () => {
+    const validationErrors = validateReportForm(formData);
+    if (Object.keys(validationErrors).length > 0) {
+      const errorMessages = Object.values(validationErrors);
+      setFieldErrors(validationErrors);
+      setSubmitAlert({
+        type: 'validation',
+        title: `Please fix the highlighted fields before submitting your report: ${errorMessages.join('; ')}.`,
+        messages: errorMessages,
+      });
+      return;
+    }
+
+    setFieldErrors({});
     setLoading(true);
     setSubmitAlert(null);
 
@@ -267,6 +477,9 @@ function ReportIncident({ onIncidentCreated }) {
       });
 
       if (response.ok) {
+        clearSavedDraft();
+        setDraftRestored(false);
+        setPhotoReattachPrompt(null);
         if (editingQueueId) {
           removeOfflineReport(editingQueueId);
           setQueuedReports(getOfflineQueue());
@@ -282,6 +495,7 @@ function ReportIncident({ onIncidentCreated }) {
       }
 
       const parsedError = await parseApiErrorResponse(response);
+      setFieldErrors(parsedError.fieldErrors || {});
 
       if (isClientErrorStatus(response.status)) {
         setSubmitAlert({
@@ -330,6 +544,28 @@ function ReportIncident({ onIncidentCreated }) {
           </label>
         </div>
       </div>
+
+      {/* Draft Restored Notice */}
+      {draftRestored && (
+        <div className="draft-restored-banner" role="status">
+          <div className="draft-restored-text">
+            <strong><FiSave /> Draft restored from this browser.</strong>
+            <span> Your previous text entries were recovered automatically.</span>
+            {photoReattachPrompt && (
+              <div className="draft-photo-reminder">
+                Previously selected photo ({photoReattachPrompt}) cannot be stored across page reloads — please attach it again.
+              </div>
+            )}
+          </div>
+          <button
+            type="button"
+            className="btn-clear-draft"
+            onClick={handleClearDraft}
+          >
+            <FiTrash2 /> Clear Draft
+          </button>
+        </div>
+      )}
 
       {/* Offline Queue Banner */}
       {queuedReports.length > 0 && (
@@ -454,23 +690,35 @@ function ReportIncident({ onIncidentCreated }) {
         )}
       </div>
 
-      <form onSubmit={handleSubmit} className="report-form">
+      <form onSubmit={handleSubmit} className="report-form" noValidate>
         <div className="form-group">
-          <label>Incident Title *</label>
+          <label htmlFor="incident-title">Incident Title *</label>
           <input
+            id="incident-title"
             type="text"
             name="title"
             value={formData.title}
             onChange={handleChange}
             placeholder="Brief description of the incident"
+            className={fieldErrors.title ? 'input-error' : ''}
+            aria-invalid={Boolean(fieldErrors.title)}
             required
           />
+          {fieldErrors.title && <span className="field-error">{fieldErrors.title}</span>}
         </div>
 
         <div className="form-row">
           <div className="form-group">
-            <label>Category *</label>
-            <select name="category" value={formData.category} onChange={handleChange} required>
+            <label htmlFor="incident-category">Category *</label>
+            <select
+              id="incident-category"
+              name="category"
+              value={formData.category}
+              onChange={handleChange}
+              className={fieldErrors.category ? 'input-error' : ''}
+              aria-invalid={Boolean(fieldErrors.category)}
+              required
+            >
               <option value="flood">Flood</option>
               <option value="earthquake">Earthquake</option>
               <option value="fire">Fire</option>
@@ -480,22 +728,33 @@ function ReportIncident({ onIncidentCreated }) {
               <option value="infrastructure">Infrastructure</option>
               <option value="other">Other</option>
             </select>
+            {fieldErrors.category && <span className="field-error">{fieldErrors.category}</span>}
           </div>
 
           <div className="form-group">
-            <label>Severity *</label>
-            <select name="severity" value={formData.severity} onChange={handleChange} required>
+            <label htmlFor="incident-severity">Severity *</label>
+            <select
+              id="incident-severity"
+              name="severity"
+              value={formData.severity}
+              onChange={handleChange}
+              className={fieldErrors.severity ? 'input-error' : ''}
+              aria-invalid={Boolean(fieldErrors.severity)}
+              required
+            >
               <option value="low">Low</option>
               <option value="medium">Medium</option>
               <option value="high">High</option>
               <option value="critical">Critical</option>
             </select>
+            {fieldErrors.severity && <span className="field-error">{fieldErrors.severity}</span>}
           </div>
         </div>
 
         <div className="form-group">
-          <label>Description</label>
+          <label htmlFor="incident-description">Description</label>
           <textarea
+            id="incident-description"
             name="description"
             value={formData.description}
             onChange={handleChange}
@@ -505,41 +764,53 @@ function ReportIncident({ onIncidentCreated }) {
         </div>
 
         <div className="form-group">
-          <label>Location Name *</label>
+          <label htmlFor="incident-location-name">Location Name *</label>
           <input
+            id="incident-location-name"
             type="text"
             name="location_name"
             value={formData.location_name}
             onChange={handleChange}
             placeholder="e.g., Cowdray Park, Bulawayo"
+            className={fieldErrors.location_name ? 'input-error' : ''}
+            aria-invalid={Boolean(fieldErrors.location_name)}
             required
           />
+          {fieldErrors.location_name && <span className="field-error">{fieldErrors.location_name}</span>}
         </div>
 
         <div className="location-section">
           <h3><FiMapPin /> Location Coordinates</h3>
           <div className="form-row">
             <div className="form-group">
-              <label>Latitude *</label>
+              <label htmlFor="incident-latitude">Latitude *</label>
               <input
+                id="incident-latitude"
                 type="number"
                 name="latitude"
                 step="0.00001"
                 value={formData.latitude}
                 onChange={handleChange}
+                className={fieldErrors.latitude ? 'input-error' : ''}
+                aria-invalid={Boolean(fieldErrors.latitude)}
                 required
               />
+              {fieldErrors.latitude && <span className="field-error">{fieldErrors.latitude}</span>}
             </div>
             <div className="form-group">
-              <label>Longitude *</label>
+              <label htmlFor="incident-longitude">Longitude *</label>
               <input
+                id="incident-longitude"
                 type="number"
                 name="longitude"
                 step="0.00001"
                 value={formData.longitude}
                 onChange={handleChange}
+                className={fieldErrors.longitude ? 'input-error' : ''}
+                aria-invalid={Boolean(fieldErrors.longitude)}
                 required
               />
+              {fieldErrors.longitude && <span className="field-error">{fieldErrors.longitude}</span>}
             </div>
           </div>
           <div className="location-buttons">
@@ -636,8 +907,16 @@ function ReportIncident({ onIncidentCreated }) {
           <h3><FiUser /> Reporter Information</h3>
 
           <div className="form-group">
-            <label>Reporter Type *</label>
-            <select name="reporter_type" value={formData.reporter_type} onChange={handleChange} required>
+            <label htmlFor="reporter-type">Reporter Type *</label>
+            <select
+              id="reporter-type"
+              name="reporter_type"
+              value={formData.reporter_type}
+              onChange={handleChange}
+              className={fieldErrors.reporter_type ? 'input-error' : ''}
+              aria-invalid={Boolean(fieldErrors.reporter_type)}
+              required
+            >
               <option value="individual">Individual Citizen</option>
               <option value="organization">Organization/NGO</option>
               <option value="emergency">Emergency Services</option>
@@ -645,24 +924,30 @@ function ReportIncident({ onIncidentCreated }) {
               <option value="media">Media</option>
               <option value="other">Other</option>
             </select>
+            {fieldErrors.reporter_type && <span className="field-error">{fieldErrors.reporter_type}</span>}
           </div>
 
           <div className="form-row">
             <div className="form-group">
-              <label>Reported By *</label>
+              <label htmlFor="reported-by">Reported By *</label>
               <input
+                id="reported-by"
                 type="text"
                 name="reported_by"
                 value={formData.reported_by}
                 onChange={handleChange}
                 placeholder="Your full name"
+                className={fieldErrors.reported_by ? 'input-error' : ''}
+                aria-invalid={Boolean(fieldErrors.reported_by)}
                 required
               />
+              {fieldErrors.reported_by && <span className="field-error">{fieldErrors.reported_by}</span>}
             </div>
             {(formData.reporter_type === 'organization' || formData.reporter_type === 'emergency' || formData.reporter_type === 'government') && (
               <div className="form-group">
-                <label>Organization</label>
+                <label htmlFor="reporter-organization">Organization</label>
                 <input
+                  id="reporter-organization"
                   type="text"
                   name="reporter_organization"
                   value={formData.reporter_organization}
@@ -675,31 +960,50 @@ function ReportIncident({ onIncidentCreated }) {
 
           <div className="form-row">
             <div className="form-group">
-              <label><FiPhone /> Contact Number</label>
+              <label htmlFor="reporter-contact"><FiPhone /> Contact Number</label>
               <input
+                id="reporter-contact"
                 type="tel"
                 name="reporter_contact"
                 value={formData.reporter_contact}
                 onChange={handleChange}
                 placeholder="+263 77 XXX XXXX"
+                className={fieldErrors.reporter_contact ? 'input-error' : ''}
+                aria-invalid={Boolean(fieldErrors.reporter_contact)}
               />
+              {fieldErrors.reporter_contact && <span className="field-error">{fieldErrors.reporter_contact}</span>}
             </div>
             <div className="form-group">
-              <label><FiMail /> Email</label>
+              <label htmlFor="reporter-email"><FiMail /> Email</label>
               <input
+                id="reporter-email"
                 type="email"
                 name="reporter_email"
                 value={formData.reporter_email}
                 onChange={handleChange}
                 placeholder="your.email@example.com"
+                className={fieldErrors.reporter_email ? 'input-error' : ''}
+                aria-invalid={Boolean(fieldErrors.reporter_email)}
               />
+              {fieldErrors.reporter_email && <span className="field-error">{fieldErrors.reporter_email}</span>}
             </div>
           </div>
         </div>
 
         <div className="form-group">
-          <label>Photo (Optional)</label>
-          <input type="file" onChange={handleFileChange} accept="image/*" />
+          <label htmlFor="incident-photo">Photo (Optional)</label>
+          <input
+            id="incident-photo"
+            ref={photoInputRef}
+            type="file"
+            onChange={handleFileChange}
+            accept="image/*"
+          />
+          {photoReattachPrompt && !photoFile && (
+            <div className="photo-reattach-notice" role="status">
+              Please re-attach your photo ({photoReattachPrompt}) — browser drafts only save text fields.
+            </div>
+          )}
         </div>
 
         {submitAlert && (

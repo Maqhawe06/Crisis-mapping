@@ -472,6 +472,42 @@
   gap: 14px;
 }
 
+.edit-error-banner {
+  background: #fdedec;
+  border: 1px solid #f5b7b1;
+  border-left: 5px solid #c0392b;
+  color: #922b21;
+  padding: 14px 18px;
+  border-radius: 8px;
+}
+
+.edit-error-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.edit-error-list {
+  margin: 8px 0 0 22px;
+  padding: 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.edit-form .form-group input.input-error,
+.edit-form .form-group textarea.input-error,
+.edit-form .form-group select.input-error {
+  border-color: #c0392b;
+  background: #fffafa;
+}
+
+.edit-form .field-error {
+  color: #c0392b;
+  font-size: 12px;
+  font-weight: 600;
+}
+
 .loading {
   text-align: center;
   padding: 40px;

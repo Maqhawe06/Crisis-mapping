@@ -12,19 +12,70 @@ const { parseFieldMessage } = require('../utils/openrouterParser');
 // Setup multer for file uploads
 const upload = multer({ dest: path.join(__dirname, '../../uploads/') });
 
-// Validation middleware
+// Validation middleware for incident creation (POST)
+const ALLOWED_CATEGORIES = ['flood', 'earthquake', 'fire', 'conflict', 'displacement', 'disease', 'infrastructure', 'other'];
+const ALLOWED_SEVERITIES = ['low', 'medium', 'high', 'critical'];
+const ALLOWED_STATUSES = ['reported', 'verified', 'responding', 'resolved'];
+const ALLOWED_REPORTER_TYPES = ['individual', 'organization', 'emergency', 'government', 'media', 'other'];
+
 const validateIncident = [
-  body('title').trim().notEmpty().withMessage('Title is required'),
-  body('category').isIn(['flood', 'earthquake', 'fire', 'conflict', 'displacement', 'disease', 'infrastructure', 'other']),
-  body('severity').isIn(['low', 'medium', 'high', 'critical']),
-  body('latitude').isFloat({ min: -90, max: 90 }),
-  body('longitude').isFloat({ min: -180, max: 180 }),
-  body('location_name').trim().notEmpty(),
-  body('reported_by').trim().notEmpty(),
-  body('reporter_type').optional().isIn(['individual', 'organization', 'emergency', 'government', 'media', 'other']),
-  body('reporter_contact').optional({ checkFalsy: true }).isLength({ max: 20 }),
-  body('reporter_email').optional({ checkFalsy: true }).isEmail(),
+  body('title').trim().notEmpty().withMessage('Incident title is required'),
+  body('category').isIn(ALLOWED_CATEGORIES).withMessage('Please select a valid category'),
+  body('severity').isIn(ALLOWED_SEVERITIES).withMessage('Please select a valid severity'),
+  body('latitude').isFloat({ min: -90, max: 90 }).withMessage('Latitude must be a number between -90 and 90'),
+  body('longitude').isFloat({ min: -180, max: 180 }).withMessage('Longitude must be a number between -180 and 180'),
+  body('location_name').trim().notEmpty().withMessage('Location name is required'),
+  body('reported_by').trim().notEmpty().withMessage('Reporter name is required'),
+  body('reporter_type').optional({ values: 'falsy' }).isIn(ALLOWED_REPORTER_TYPES).withMessage('Please select a valid reporter type'),
+  body('reporter_contact').optional({ values: 'falsy' }).isLength({ max: 20 }).withMessage('Contact number must be 20 characters or fewer'),
+  body('reporter_email').optional({ values: 'falsy' }).isEmail().withMessage('Please enter a valid email address'),
 ];
+
+// Partial-update validation middleware for incident editing (PATCH)
+const validateIncidentUpdate = [
+  body('title').optional().trim().notEmpty().withMessage('Incident title cannot be empty'),
+  body('category').optional().isIn(ALLOWED_CATEGORIES).withMessage('Please select a valid category'),
+  body('severity').optional().isIn(ALLOWED_SEVERITIES).withMessage('Please select a valid severity'),
+  body('status').optional().isIn(ALLOWED_STATUSES).withMessage('Please select a valid status'),
+  body('latitude').optional().isFloat({ min: -90, max: 90 }).withMessage('Latitude must be a number between -90 and 90'),
+  body('longitude').optional().isFloat({ min: -180, max: 180 }).withMessage('Longitude must be a number between -180 and 180'),
+  body('location_name').optional().trim().notEmpty().withMessage('Location name cannot be empty'),
+  body('reported_by').optional().trim().notEmpty().withMessage('Reporter name cannot be empty'),
+  body('reporter_type').optional({ values: 'falsy' }).isIn(ALLOWED_REPORTER_TYPES).withMessage('Please select a valid reporter type'),
+  body('reporter_contact').optional({ values: 'falsy' }).isLength({ max: 20 }).withMessage('Contact number must be 20 characters or fewer'),
+  body('reporter_email').optional({ values: 'falsy' }).isEmail().withMessage('Please enter a valid email address'),
+  body('affected_people').optional({ values: 'falsy' }).isInt({ min: 0 }).withMessage('Affected people must be a non-negative integer'),
+];
+
+function removeUploadedFile(file) {
+  if (file && file.path) {
+    fs.unlink(file.path, (err) => {
+      if (err && err.code !== 'ENOENT') {
+        console.error('Failed to remove temporary uploaded file:', err);
+      }
+    });
+  }
+}
+
+function formatValidationErrors(errors) {
+  const formattedErrors = errors.array().map((err) => ({
+    field: err.path || err.param || 'general',
+    message: err.msg,
+    value: err.value,
+  }));
+  const fieldErrors = {};
+  for (const err of formattedErrors) {
+    if (!fieldErrors[err.field]) {
+      fieldErrors[err.field] = err.message;
+    }
+  }
+  return {
+    error: 'Validation failed',
+    message: 'Please review the highlighted fields and correct any errors.',
+    errors: formattedErrors,
+    fieldErrors,
+  };
+}
 
 // "Do No Harm" privacy redaction for public/unauthenticated views
 function isPublicView(req) {
@@ -363,7 +414,8 @@ router.get('/:id', async (req, res) => {
 router.post('/', upload.single('photo'), validateIncident, async (req, res) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) {
-    return res.status(400).json({ errors: errors.array() });
+    removeUploadedFile(req.file);
+    return res.status(400).json(formatValidationErrors(errors));
   }
 
   try {
@@ -400,15 +452,19 @@ router.post('/', upload.single('photo'), validateIncident, async (req, res) => {
 
     res.status(201).json(result.rows[0]);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    removeUploadedFile(req.file);
+    res.status(500).json({
+      error: 'Internal server error',
+      message: err.message || 'Failed to save incident.',
+    });
   }
 });
 
 // PATCH update incident
-router.patch('/:id', validateIncident, async (req, res) => {
+router.patch('/:id', validateIncidentUpdate, async (req, res) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) {
-    return res.status(400).json({ errors: errors.array() });
+    return res.status(400).json(formatValidationErrors(errors));
   }
 
   try {
@@ -431,14 +487,18 @@ router.patch('/:id', validateIncident, async (req, res) => {
            reporter_contact = COALESCE($12, reporter_contact),
            reporter_email = COALESCE($13, reporter_email),
            affected_people = COALESCE($14, affected_people),
-           estimated_damage = COALESCE($15, estimated_damage)
+           estimated_damage = COALESCE($15, estimated_damage),
+           updated_at = CURRENT_TIMESTAMP
        WHERE id = $16
        RETURNING *`,
       [title, description, category, severity, status, latitude, longitude, location_name, reported_by, reporter_type, reporter_organization, reporter_contact, reporter_email, affected_people, estimated_damage, id]
     );
 
     if (result.rows.length === 0) {
-      return res.status(404).json({ error: 'Incident not found' });
+      return res.status(404).json({
+        error: 'Incident not found',
+        message: 'The requested incident could not be found.',
+      });
     }
 
     // Log activity
@@ -449,7 +509,10 @@ router.patch('/:id', validateIncident, async (req, res) => {
 
     res.json(result.rows[0]);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({
+      error: 'Internal server error',
+      message: err.message || 'Failed to update incident.',
+    });
   }
 });
 
