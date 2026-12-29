@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useState, useEffect, useRef } from 'react';
+import { useNavigate, useLocation } from 'react-router-dom';
 import './ReportIncident.css';
 import { FiMapPin, FiUser, FiPhone, FiMail, FiMessageSquare, FiWifiOff, FiWifi, FiRefreshCw, FiUsers } from 'react-icons/fi';
 import Map from './Map';
@@ -42,9 +42,35 @@ const SAMPLE_MESSAGES = {
   sn: 'CHIMBI CHIMBI: Mvura yakawanda yaputsa pombi huru kuCowdray Park pedyo nechikoro. Vanhu vanosvika 400 kusanganisira madzimai 120 nevana 85 havana mvura yakachena, kune njodzi yekolera!',
 };
 
+function buildFormDataFromRouterState(state) {
+  const prefillDraft = state?.prefillDraft;
+  if (!prefillDraft || typeof prefillDraft !== 'object') {
+    return INITIAL_FORM_DATA;
+  }
+
+  const merged = { ...INITIAL_FORM_DATA };
+  Object.keys(INITIAL_FORM_DATA).forEach((key) => {
+    if (prefillDraft[key] !== undefined && prefillDraft[key] !== null) {
+      merged[key] = prefillDraft[key];
+    }
+  });
+
+  if (typeof state?.reporterName === 'string' && state.reporterName.trim() && !merged.reported_by) {
+    merged.reported_by = state.reporterName.trim();
+  }
+
+  if (!prefillDraft.source_channel) {
+    merged.source_channel = 'ai_portal';
+  }
+
+  return merged;
+}
+
 function ReportIncident({ onIncidentCreated }) {
   const navigate = useNavigate();
-  const [formData, setFormData] = useState(INITIAL_FORM_DATA);
+  const location = useLocation();
+  const appliedPrefillRef = useRef(location.state?.prefillDraft || null);
+  const [formData, setFormData] = useState(() => buildFormDataFromRouterState(location.state));
   const [loading, setLoading] = useState(false);
   const [photoFile, setPhotoFile] = useState(null);
   const [showMap, setShowMap] = useState(false);
@@ -67,6 +93,18 @@ function ReportIncident({ onIncidentCreated }) {
   useEffect(() => {
     trackOutcome('report_started');
   }, []);
+
+  useEffect(() => {
+    const incomingPrefill = location.state?.prefillDraft;
+    if (!incomingPrefill || typeof incomingPrefill !== 'object') return;
+
+    if (appliedPrefillRef.current !== incomingPrefill) {
+      appliedPrefillRef.current = incomingPrefill;
+      setFormData(buildFormDataFromRouterState(location.state));
+    }
+
+    navigate(location.pathname, { replace: true, state: null });
+  }, [location.pathname, location.state, navigate]);
 
   useEffect(() => {
     const handleOnline = async () => {

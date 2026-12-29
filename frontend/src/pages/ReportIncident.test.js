@@ -1,6 +1,6 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { MemoryRouter, Routes, Route } from 'react-router-dom';
+import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
 import ReportIncident from './ReportIncident';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -287,5 +287,91 @@ describe('ReportIncident HTTP error handling and offline queue controls', () => 
 
     expect(JSON.parse(localStorage.getItem(QUEUE_KEY))).toEqual([]);
     expect(container.querySelector('.offline-queue-banner')).toBeNull();
+  });
+
+  test('prefills form from router state prefillDraft and reporterName and clears history state', async () => {
+    let latestLocationState = 'unset';
+    function LocationObserver() {
+      const loc = useLocation();
+      latestLocationState = loc.state;
+      return null;
+    }
+
+    await act(async () => {
+      root.render(
+        <MemoryRouter
+          initialEntries={[
+            {
+              pathname: '/report',
+              state: {
+                prefillDraft: {
+                  title: 'Khami Bridge Flood',
+                  description: 'Water rising at Khami bridge',
+                  category: 'flood',
+                  severity: 'critical',
+                  latitude: -20.1492,
+                  longitude: 28.4981,
+                  location_name: 'Khami / Pumula South, Bulawayo',
+                  affected_people: 80,
+                  affected_children: 25,
+                  estimated_damage: null,
+                  source_channel: 'ai_portal',
+                },
+                reporterName: 'Sibongile Ncube',
+              },
+            },
+          ]}
+        >
+          <Routes>
+            <Route
+              path="/report"
+              element={
+                <>
+                  <LocationObserver />
+                  <ReportIncident />
+                </>
+              }
+            />
+            <Route path="/incidents" element={<div data-testid="incidents-page">Incidents Page</div>} />
+          </Routes>
+        </MemoryRouter>
+      );
+    });
+
+    expect(container.querySelector('input[name="title"]').value).toBe('Khami Bridge Flood');
+    expect(container.querySelector('textarea[name="description"]').value).toBe('Water rising at Khami bridge');
+    expect(container.querySelector('select[name="category"]').value).toBe('flood');
+    expect(container.querySelector('select[name="severity"]').value).toBe('critical');
+    expect(container.querySelector('input[name="location_name"]').value).toBe('Khami / Pumula South, Bulawayo');
+    expect(container.querySelector('input[name="latitude"]').value).toBe('-20.1492');
+    expect(container.querySelector('input[name="longitude"]').value).toBe('28.4981');
+    expect(container.querySelector('input[name="affected_people"]').value).toBe('80');
+    expect(container.querySelector('input[name="affected_children"]').value).toBe('25');
+    expect(container.querySelector('input[name="reported_by"]').value).toBe('Sibongile Ncube');
+    // Null fields in prefillDraft fall back to INITIAL_FORM_DATA default
+    expect(container.querySelector('input[name="estimated_damage"]').value).toBe('');
+    // History state was replaced with null so subsequent edits/reloads are preserved
+    expect(latestLocationState).toBeNull();
+
+    // Verify user edits stay intact and source_channel is submitted as ai_portal
+    await act(async () => {
+      setInputValue(container.querySelector('input[name="title"]'), 'Verified Khami Bridge Flood');
+    });
+
+    global.fetch.mockResolvedValueOnce({
+      ok: true,
+      status: 201,
+      json: async () => ({ id: 77 }),
+    });
+
+    const form = container.querySelector('form.report-form');
+    await act(async () => {
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    const [, options] = global.fetch.mock.calls[0];
+    expect(options.body.get('title')).toBe('Verified Khami Bridge Flood');
+    expect(options.body.get('source_channel')).toBe('ai_portal');
   });
 });
