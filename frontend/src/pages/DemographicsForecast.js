@@ -36,20 +36,25 @@ function DemographicsForecast() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
-  const fetchForecast = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError(null);
-      const res = await fetch(`/api/demographics/forecast?horizon=${horizon}&scenario=${scenario}`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      setData(await res.json());
-    } catch (err) {
-      console.error('Error fetching demographics forecast:', err);
-      setError('Failed to load live demographic & hazard forecast.');
-    } finally {
-      setLoading(false);
-    }
-  }, [horizon, scenario]);
+  const fetchForecast = useCallback(
+    async (force = false) => {
+      try {
+        setLoading(true);
+        setError(null);
+        const res = await fetch(
+          `/api/demographics/forecast?horizon=${horizon}&scenario=${scenario}${force ? '&refresh=true' : ''}`
+        );
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        setData(await res.json());
+      } catch (err) {
+        console.error('Error fetching demographics forecast:', err);
+        setError('Failed to load live demographic & hazard forecast.');
+      } finally {
+        setLoading(false);
+      }
+    },
+    [horizon, scenario]
+  );
 
   useEffect(() => {
     fetchForecast();
@@ -102,7 +107,7 @@ function DemographicsForecast() {
         <button
           type="button"
           className="demo-refresh-btn"
-          onClick={fetchForecast}
+          onClick={() => fetchForecast(true)}
           disabled={loading}
         >
           <FiRefreshCw /> {loading ? 'Updating...' : 'Refresh Live Feeds'}

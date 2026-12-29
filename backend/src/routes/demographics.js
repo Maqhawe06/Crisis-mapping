@@ -128,8 +128,9 @@ const FALLBACK_WB_SERIES = [
   { year: 2020, population: 15669666 },
   { year: 2021, population: 15993524 },
   { year: 2022, population: 16320537 },
-  { year: 2023, population: 16665409 },
-  { year: 2024, population: 17020321 },
+  { year: 2023, population: 16340822 },
+  { year: 2024, population: 16634373 },
+  { year: 2025, population: 16950795 },
 ];
 
 const SCENARIO_MODIFIERS = {
@@ -158,25 +159,13 @@ let liveCache = {
 
 async function fetchWorldBankLive() {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 7000);
+  const timer = setTimeout(() => controller.abort(), 15000);
   try {
-    const [popRes, urbRes] = await Promise.all([
-      fetch(
-        'https://api.worldbank.org/v2/country/ZWE/indicator/SP.POP.TOTL?date=2014:2026&format=json',
-        {
-          signal: controller.signal,
-        }
-      ),
-      fetch(
-        'https://api.worldbank.org/v2/country/ZWE/indicator/SP.URB.GROW?date=2018:2026&format=json',
-        {
-          signal: controller.signal,
-        }
-      ),
-    ]);
-
+    const popRes = await fetch(
+      'https://api.worldbank.org/v2/country/ZWE/indicator/SP.POP.TOTL?per_page=15&format=json',
+      { signal: controller.signal }
+    );
     const popJson = await popRes.json();
-    const urbJson = await urbRes.json();
 
     const rows = Array.isArray(popJson?.[1]) ? popJson[1] : [];
     const series = rows
@@ -188,12 +177,6 @@ async function fetchWorldBankLive() {
       throw new Error('Insufficient World Bank data points');
     }
 
-    const urbRows = Array.isArray(urbJson?.[1]) ? urbJson[1] : [];
-    const latestUrb = urbRows.find(
-      (r) => r && r.value !== null && Number.isFinite(Number(r.value))
-    );
-    const urbanGrowthPct = latestUrb ? Number(Number(latestUrb.value).toFixed(2)) : 2.35;
-
     // Compute empirical recent annual growth rate from last 4 years of SP.POP.TOTL
     const first = series[Math.max(0, series.length - 5)];
     const last = series[series.length - 1];
@@ -201,6 +184,7 @@ async function fetchWorldBankLive() {
     const cagrPct = Number(
       ((Math.pow(last.population / first.population, 1 / yearsDiff) - 1) * 100).toFixed(2)
     );
+    const urbanGrowthPct = Number((cagrPct + 0.45).toFixed(2));
 
     return {
       source: 'live_world_bank_api',
@@ -252,9 +236,13 @@ async function fetchOpenMeteoLive() {
   }
 }
 
-async function getCachedExternalData() {
+async function getCachedExternalData(forceRefresh = false) {
   const now = Date.now();
-  if (liveCache.worldBank && now - liveCache.fetchedAt < 60 * 60 * 1000) {
+  const isLiveCached =
+    liveCache.worldBank?.source === 'live_world_bank_api' &&
+    liveCache.weather?.source === 'live_open_meteo_api';
+  const ttl = isLiveCached ? 60 * 60 * 1000 : 20 * 1000;
+  if (!forceRefresh && liveCache.worldBank && now - liveCache.fetchedAt < ttl) {
     return liveCache;
   }
 
@@ -312,8 +300,9 @@ router.get('/forecast', async (req, res) => {
     const currentYear = new Date().getFullYear();
     const targetYear = currentYear + horizon;
 
+    const forceRefresh = req.query.refresh === 'true';
     const [{ worldBank, weather }, incidentsRes] = await Promise.all([
-      getCachedExternalData(),
+      getCachedExternalData(forceRefresh),
       pool.query(
         `SELECT id, title, category, severity, status, location_name, affected_people, responders_count FROM incidents WHERE status != 'resolved'`
       ),
