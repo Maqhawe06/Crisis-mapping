@@ -1,18 +1,37 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import './ReportIncident.css';
-import { FiMapPin, FiUser, FiPhone, FiMail, FiMessageSquare, FiWifiOff, FiWifi, FiRefreshCw, FiUsers } from 'react-icons/fi';
+import {
+  FiMapPin,
+  FiUser,
+  FiPhone,
+  FiMail,
+  FiMessageSquare,
+  FiWifiOff,
+  FiWifi,
+  FiRefreshCw,
+  FiUsers,
+  FiImage,
+} from 'react-icons/fi';
 import Map from './Map';
+import OfflineQueueDrawer, { formatBytes } from '../components/OfflineQueueDrawer';
 import { reverseGeocode, formatAddress } from '../utils/geocoding';
 import {
   getOfflineQueue,
   enqueueOfflineReport,
   removeOfflineReport,
   syncOfflineQueue,
-  parseApiErrorResponse,
-  isClientErrorStatus,
+  syncSingleOfflineReport,
+  parseServerErrors,
+  MAX_PHOTO_SIZE_BYTES,
 } from '../utils/offlineQueue';
 import { trackOutcome } from '../utils/analytics';
+
+const SAMPLE_MESSAGES = {
+  en: 'URGENT: Flash flood near Tsholotsho bridge, 65 families stranded including 48 children, 35 women and 11 elderly. Need rescue boats and blankets immediately.',
+  nd: 'PHUTHUMA: Impophoma zamanzi eKhami River zivale ibholoho! Imuli ezingu-50 zivalelwe phakathi kwazo kulabantwana abangu-32 labogogo abangu-9. Sidinga izikepe lezingubo masinyane!',
+  sn: 'CHIMBI CHIMBI: Mvura yakawanda yaputsa pombi huru kuCowdray Park pedyo nechikoro. Vanhu vanosvika 400 kusanganisira madzimai 120 nevana 85 havana mvura yakachena, kune njodzi yekolera!',
+};
 
 const INITIAL_FORM_DATA = {
   title: '',
@@ -36,22 +55,21 @@ const INITIAL_FORM_DATA = {
   source_channel: 'web',
 };
 
-const SAMPLE_MESSAGES = {
-  en: 'URGENT: Flash flood near Tsholotsho bridge, 65 families stranded including 48 children, 35 women and 11 elderly. Need rescue boats and blankets immediately.',
-  nd: 'PHUTHUMA: Impophoma zamanzi eKhami River zivale ibholoho! Imuli ezingu-50 zivalelwe phakathi kwazo kulabantwana abangu-32 labogogo abangu-9. Sidinga izikepe lezingubo masinyane!',
-  sn: 'CHIMBI CHIMBI: Mvura yakawanda yaputsa pombi huru kuCowdray Park pedyo nechikoro. Vanhu vanosvika 400 kusanganisira madzimai 120 nevana 85 havana mvura yakachena, kune njodzi yekolera!',
-};
-
 function ReportIncident({ onIncidentCreated }) {
   const navigate = useNavigate();
   const [formData, setFormData] = useState(INITIAL_FORM_DATA);
   const [loading, setLoading] = useState(false);
   const [photoFile, setPhotoFile] = useState(null);
+  const [photoWarning, setPhotoWarning] = useState(null);
   const [showMap, setShowMap] = useState(false);
-  const [submitAlert, setSubmitAlert] = useState(null);
-  const [editingQueueId, setEditingQueueId] = useState(null);
+  const fileInputRef = useRef(null);
 
-  // WhatsApp / SMS Quick-Ingest state
+  // Validation & submission feedback (scoped above .form-actions)
+  const [fieldErrors, setFieldErrors] = useState({});
+  const [submitFeedback, setSubmitFeedback] = useState(null);
+  const [editingQueuedId, setEditingQueuedId] = useState(null);
+
+  // WhatsApp / SMS Quick-Ingest state (parseNotice stays scoped to .whatsapp-ingest-card)
   const [rawMessage, setRawMessage] = useState('');
   const [parsing, setParsing] = useState(false);
   const [parseNotice, setParseNotice] = useState(null);
@@ -60,22 +78,46 @@ function ReportIncident({ onIncidentCreated }) {
   // Offline-first state
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   const [simulateOffline, setSimulateOffline] = useState(false);
-  const [queuedReports, setQueuedReports] = useState(() => getOfflineQueue());
+  const simulateOfflineRef = useRef(false);
+  const [queuedReports, setQueuedReports] = useState([]);
   const [syncing, setSyncing] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [retryingId, setRetryingId] = useState(null);
   const [startedAt] = useState(() => Date.now());
+
+  useEffect(() => {
+    simulateOfflineRef.current = simulateOffline;
+  }, [simulateOffline]);
 
   useEffect(() => {
     trackOutcome('report_started');
   }, []);
 
+  // Load persisted offline queue from IndexedDB (and migrate any legacy localStorage items)
+  useEffect(() => {
+    let active = true;
+    getOfflineQueue()
+      .then((items) => {
+        if (active) setQueuedReports(items);
+      })
+      .catch((err) => {
+        console.error('Failed to load offline queue:', err);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   useEffect(() => {
     const handleOnline = async () => {
       setIsOnline(true);
-      const hasRetryableItems = getOfflineQueue().some((item) => !isClientErrorStatus(item._last_status));
-      if (hasRetryableItems) {
+      if (simulateOfflineRef.current) return;
+      const current = await getOfflineQueue();
+      const syncableCount = current.filter((item) => item._status !== 'needs_fix').length;
+      if (syncableCount > 0) {
         setSyncing(true);
-        const res = await syncOfflineQueue({ skipClientErrors: true });
-        setQueuedReports(getOfflineQueue());
+        const res = await syncOfflineQueue();
+        setQueuedReports(res.queue);
         setSyncing(false);
         if (res.synced > 0 && onIncidentCreated) onIncidentCreated();
       }
@@ -92,14 +134,37 @@ function ReportIncident({ onIncidentCreated }) {
 
   const handleChange = (e) => {
     const { name, value, type } = e.target;
-    setFormData({
-      ...formData,
-      [name]: type === 'number' ? (value === '' ? 0 : parseFloat(value)) : value,
-    });
+    setFormData((prev) => ({
+      ...prev,
+      [name]: type === 'number' ? (value === '' ? '' : parseFloat(value)) : value,
+    }));
+    if (fieldErrors[name]) {
+      setFieldErrors((prev) => {
+        const next = { ...prev };
+        delete next[name];
+        return next;
+      });
+    }
   };
 
   const handleFileChange = (e) => {
-    setPhotoFile(e.target.files[0]);
+    const file = e.target.files && e.target.files[0] ? e.target.files[0] : null;
+    setPhotoFile(file);
+    if (file && file.size > MAX_PHOTO_SIZE_BYTES) {
+      setPhotoWarning(
+        `Selected photo (${formatBytes(file.size)}) exceeds the 5 MB offline storage limit. It can upload online, but will not be stored locally if queued offline.`
+      );
+    } else {
+      setPhotoWarning(null);
+    }
+  };
+
+  const handleClearPhoto = () => {
+    setPhotoFile(null);
+    setPhotoWarning(null);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
   };
 
   const handleParseWhatsApp = async () => {
@@ -158,41 +223,97 @@ function ReportIncident({ onIncidentCreated }) {
   const handleSyncNow = async () => {
     setSyncing(true);
     const res = await syncOfflineQueue();
-    setQueuedReports(getOfflineQueue());
+    setQueuedReports(res.queue);
     setSyncing(false);
     if (res.synced > 0 && onIncidentCreated) {
       onIncidentCreated();
     }
   };
 
-  const handleLoadQueuedReport = (item) => {
-    const restored = { ...INITIAL_FORM_DATA };
-    Object.keys(INITIAL_FORM_DATA).forEach((key) => {
-      if (item[key] !== undefined && item[key] !== null) {
-        restored[key] = item[key];
-      }
-    });
-    setFormData(restored);
-    setEditingQueueId(item._local_id || null);
-    setSubmitAlert(null);
+  const handleRetryQueuedItem = async (localId) => {
+    setRetryingId(localId);
+    const res = await syncSingleOfflineReport(localId);
+    setQueuedReports(res.queue);
+    setRetryingId(null);
+    if (res.ok && onIncidentCreated) {
+      onIncidentCreated();
+    }
+    if (res.ok && editingQueuedId === localId) {
+      setEditingQueuedId(null);
+    }
   };
 
-  const handleRemoveQueuedReport = (localId) => {
-    const updated = removeOfflineReport(localId);
-    setQueuedReports(updated);
-    if (editingQueueId === localId) {
-      setEditingQueueId(null);
+  const handleEditQueuedItem = (item) => {
+    setFormData({
+      title: item.title ?? '',
+      description: item.description ?? '',
+      category: item.category ?? 'other',
+      severity: item.severity ?? 'medium',
+      latitude: item.latitude ?? -20.15,
+      longitude: item.longitude ?? 28.5833,
+      location_name: item.location_name ?? '',
+      reported_by: item.reported_by ?? '',
+      reporter_type: item.reporter_type ?? 'individual',
+      reporter_organization: item.reporter_organization ?? '',
+      reporter_contact: item.reporter_contact ?? '',
+      reporter_email: item.reporter_email ?? '',
+      affected_people: item.affected_people ?? 0,
+      affected_women: item.affected_women ?? 0,
+      affected_children: item.affected_children ?? 0,
+      affected_elderly: item.affected_elderly ?? 0,
+      affected_disabilities: item.affected_disabilities ?? 0,
+      estimated_damage: item.estimated_damage ?? '',
+      source_channel: item.source_channel || 'offline_sync',
+    });
+
+    if (item._photo_blob) {
+      const restoredFile =
+        item._photo_blob instanceof File
+          ? item._photo_blob
+          : new File(
+              [item._photo_blob],
+              (item._photo_meta && item._photo_meta.name) || 'incident-photo.jpg',
+              { type: (item._photo_meta && item._photo_meta.type) || item._photo_blob.type || 'image/jpeg' }
+            );
+      setPhotoFile(restoredFile);
+      setPhotoWarning(null);
+    } else {
+      setPhotoFile(null);
+      setPhotoWarning(item._photo_dropped_reason || null);
+    }
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+
+    setFieldErrors(item._field_errors || {});
+    if (item._last_error) {
+      setSubmitFeedback({
+        type: 'validation',
+        message: item._last_error,
+      });
+    } else {
+      setSubmitFeedback(null);
+    }
+    setEditingQueuedId(item._local_id);
+    setDrawerOpen(false);
+  };
+
+  const handleDeleteQueuedItem = async (localId) => {
+    const nextQueue = await removeOfflineReport(localId);
+    setQueuedReports(nextQueue);
+    if (editingQueuedId === localId) {
+      setEditingQueuedId(null);
     }
   };
 
   const handleGetLocation = () => {
     if (navigator.geolocation) {
       navigator.geolocation.getCurrentPosition((position) => {
-        setFormData({
-          ...formData,
+        setFormData((prev) => ({
+          ...prev,
           latitude: position.coords.latitude,
           longitude: position.coords.longitude,
-        });
+        }));
       });
     }
   };
@@ -226,36 +347,50 @@ function ReportIncident({ onIncidentCreated }) {
 
   const effectivelyOffline = !isOnline || simulateOffline;
 
-  const saveCurrentReportOffline = (headline) => {
-    if (editingQueueId) {
-      removeOfflineReport(editingQueueId);
-      setEditingQueueId(null);
-    }
-    const hadPhoto = Boolean(photoFile);
-    enqueueOfflineReport(formData, { hadPhoto });
-    setQueuedReports(getOfflineQueue());
-    trackOutcome('offline_queued', { durationMs: Date.now() - startedAt, metadata: { category: formData.category } });
-    setSubmitAlert({
-      type: 'queued',
-      title: headline,
-      photoWarning: hadPhoto,
-    });
-  };
+  const saveCurrentReportOffline = useCallback(
+    async (prefixMessage) => {
+      const result = await enqueueOfflineReport(
+        { ...formData, source_channel: 'offline_sync' },
+        photoFile,
+        editingQueuedId ? { localId: editingQueuedId, status: 'pending', lastError: null, fieldErrors: null } : {}
+      );
+      setQueuedReports(result.queue);
+      setEditingQueuedId(null);
+      setFieldErrors({});
+      trackOutcome('offline_queued', {
+        durationMs: Date.now() - startedAt,
+        metadata: { category: formData.category, hasPhoto: Boolean(result.entry._photo_blob) },
+      });
 
-  const submitReport = async () => {
+      let detail;
+      if (result.photoDropped) {
+        detail = `${prefixMessage} Saved text only (${result.photoDropReason})`;
+      } else if (result.entry._photo_blob) {
+        detail = `${prefixMessage} Report and attached photo are saved locally and will auto-sync when connectivity returns.`;
+      } else {
+        detail = `${prefixMessage} Report is saved locally and will auto-sync when connectivity returns.`;
+      }
+
+      setSubmitFeedback({
+        type: 'offline_saved',
+        message: detail,
+      });
+    },
+    [formData, photoFile, editingQueuedId, startedAt]
+  );
+
+  const submitOnline = async () => {
     setLoading(true);
-    setSubmitAlert(null);
-
-    if (effectivelyOffline) {
-      saveCurrentReportOffline('Saved to Offline Queue! It will auto-sync as soon as connectivity is restored.');
-      setLoading(false);
-      return;
-    }
+    setFieldErrors({});
+    setSubmitFeedback(null);
 
     try {
       const formDataToSend = new FormData();
       Object.keys(formData).forEach((key) => {
-        formDataToSend.append(key, formData[key]);
+        const val = formData[key];
+        if (val !== undefined && val !== null) {
+          formDataToSend.append(key, val);
+        }
       });
       if (photoFile) {
         formDataToSend.append('photo', photoFile);
@@ -267,10 +402,10 @@ function ReportIncident({ onIncidentCreated }) {
       });
 
       if (response.ok) {
-        if (editingQueueId) {
-          removeOfflineReport(editingQueueId);
-          setQueuedReports(getOfflineQueue());
-          setEditingQueueId(null);
+        if (editingQueuedId) {
+          const nextQueue = await removeOfflineReport(editingQueuedId);
+          setQueuedReports(nextQueue);
+          setEditingQueuedId(null);
         }
         trackOutcome('report_submitted', {
           durationMs: Date.now() - startedAt,
@@ -281,26 +416,30 @@ function ReportIncident({ onIncidentCreated }) {
         return;
       }
 
-      const parsedError = await parseApiErrorResponse(response);
+      const payload = await response.json().catch(() => ({}));
+      const { fieldErrors: parsedFieldErrors, summaryMessage } = parseServerErrors(
+        response.status,
+        payload
+      );
 
-      if (isClientErrorStatus(response.status)) {
-        setSubmitAlert({
+      if (response.status >= 400 && response.status < 500) {
+        setFieldErrors(parsedFieldErrors);
+        setSubmitFeedback({
           type: 'validation',
-          title: `Could not submit report. Please fix the following: ${parsedError.summary}.`,
-          messages: parsedError.messages,
-          note: 'Note: This report was not queued offline. Please resolve the validation errors above and try again.',
+          message: summaryMessage,
+          details: Object.values(parsedFieldErrors),
         });
-      } else {
-        setSubmitAlert({
-          type: 'server',
-          title: `Server error (HTTP ${response.status}): ${parsedError.summary}`,
-          messages: parsedError.messages,
-          note: 'Your form entries are still intact. You can retry submitting now or save this report offline.',
-        });
+        return;
       }
+
+      // HTTP 5xx server error: surface explicit Retry Submit & Save Offline Instead controls
+      setSubmitFeedback({
+        type: 'server_error',
+        message: summaryMessage,
+      });
     } catch (error) {
       console.error('Network error — queuing offline:', error);
-      saveCurrentReportOffline('Network unreachable — report safely queued offline and will sync automatically.');
+      await saveCurrentReportOffline('Network unreachable — saved to Offline Queue.');
     } finally {
       setLoading(false);
     }
@@ -308,8 +447,26 @@ function ReportIncident({ onIncidentCreated }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    await submitReport();
+
+    if (effectivelyOffline) {
+      setLoading(true);
+      await saveCurrentReportOffline('Saved to Offline Queue.');
+      setLoading(false);
+      return;
+    }
+
+    await submitOnline();
   };
+
+  const handleSaveOfflineInstead = async () => {
+    setLoading(true);
+    await saveCurrentReportOffline('Saved to Offline Queue instead.');
+    setLoading(false);
+  };
+
+  const attentionCount = queuedReports.filter(
+    (item) => item._status === 'needs_fix' || item._status === 'server_error'
+  ).length;
 
   return (
     <div className="report-incident">
@@ -331,71 +488,39 @@ function ReportIncident({ onIncidentCreated }) {
         </div>
       </div>
 
-      {/* Offline Queue Banner */}
+      {/* Slim Single-Row Offline Queue Banner */}
       {queuedReports.length > 0 && (
-        <section className="offline-queue-banner" aria-label="Offline Queue">
-          <div className="offline-queue-header">
-            <div className="offline-queue-title">
-              <span className="queue-status-dot" aria-hidden="true" />
+        <section className="offline-queue-banner" aria-label="Offline Queue Status">
+          <div className="offline-banner-summary">
+            <span className="offline-banner-dot" aria-hidden="true" />
+            <span>
               <strong>
                 {queuedReports.length} Report{queuedReports.length > 1 ? 's' : ''} Queued Offline
               </strong>
-            </div>
+              {attentionCount > 0 && (
+                <span className="offline-banner-attention">
+                  {' '}
+                  &middot; {attentionCount} needs attention
+                </span>
+              )}
+            </span>
+          </div>
+          <div className="offline-banner-actions">
+            <button
+              type="button"
+              className="btn-review-queue"
+              onClick={() => setDrawerOpen(true)}
+            >
+              Review Queue
+            </button>
             <button
               type="button"
               className="btn-sync-queue"
               disabled={effectivelyOffline || syncing}
               onClick={handleSyncNow}
             >
-              <FiRefreshCw /> {syncing ? 'Syncing...' : 'Sync Queue Now'}
+              <FiRefreshCw aria-hidden="true" /> {syncing ? 'Syncing...' : 'Sync Queue Now'}
             </button>
-          </div>
-          <div className="offline-queue-list">
-            {queuedReports.map((item, idx) => {
-              const hasError = Boolean(item._last_error);
-              const isClientError = isClientErrorStatus(item._last_status);
-              const itemKey = item._local_id || `queued-${idx}`;
-              const statusLabel = isClientError
-                ? `Needs fix: ${item._last_error}`
-                : item._last_status
-                  ? `Sync failed (HTTP ${item._last_status}): ${item._last_error}`
-                  : `Sync failed: ${item._last_error}`;
-
-              return (
-                <div className="offline-queue-item" key={itemKey}>
-                  <div className="offline-queue-item-info">
-                    <span className="offline-queue-item-title">
-                      {item.title || 'Untitled Incident'}
-                    </span>
-                    {hasError ? (
-                      <span className="queue-error-tag">{statusLabel}</span>
-                    ) : (
-                      <span className="queue-waiting-text">
-                        {item._had_photo
-                          ? 'Saved offline without photo · Waiting to sync'
-                          : 'Waiting to sync'}
-                      </span>
-                    )}
-                  </div>
-                  <div className="offline-queue-item-actions">
-                    <button
-                      type="button"
-                      className="btn-queue-edit"
-                      onClick={() => handleLoadQueuedReport(item)}
-                    >
-                      Load to Edit
-                    </button>
-                    <button
-                      type="button"
-                      className="btn-queue-remove"
-                      onClick={() => handleRemoveQueuedReport(item._local_id)}
-                    >
-                      Remove
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
           </div>
         </section>
       )}
@@ -454,23 +579,41 @@ function ReportIncident({ onIncidentCreated }) {
         )}
       </div>
 
-      <form onSubmit={handleSubmit} className="report-form">
+      <form onSubmit={handleSubmit} className="report-form" noValidate>
         <div className="form-group">
-          <label>Incident Title *</label>
+          <label htmlFor="incident-title">Incident Title *</label>
           <input
+            id="incident-title"
             type="text"
             name="title"
             value={formData.title}
             onChange={handleChange}
             placeholder="Brief description of the incident"
+            className={fieldErrors.title ? 'input-error' : ''}
+            aria-invalid={Boolean(fieldErrors.title)}
+            aria-describedby={fieldErrors.title ? 'title-error' : undefined}
             required
           />
+          {fieldErrors.title && (
+            <p id="title-error" className="field-error-text">
+              {fieldErrors.title}
+            </p>
+          )}
         </div>
 
         <div className="form-row">
           <div className="form-group">
-            <label>Category *</label>
-            <select name="category" value={formData.category} onChange={handleChange} required>
+            <label htmlFor="incident-category">Category *</label>
+            <select
+              id="incident-category"
+              name="category"
+              value={formData.category}
+              onChange={handleChange}
+              className={fieldErrors.category ? 'input-error' : ''}
+              aria-invalid={Boolean(fieldErrors.category)}
+              aria-describedby={fieldErrors.category ? 'category-error' : undefined}
+              required
+            >
               <option value="flood">Flood</option>
               <option value="earthquake">Earthquake</option>
               <option value="fire">Fire</option>
@@ -480,22 +623,42 @@ function ReportIncident({ onIncidentCreated }) {
               <option value="infrastructure">Infrastructure</option>
               <option value="other">Other</option>
             </select>
+            {fieldErrors.category && (
+              <p id="category-error" className="field-error-text">
+                {fieldErrors.category}
+              </p>
+            )}
           </div>
 
           <div className="form-group">
-            <label>Severity *</label>
-            <select name="severity" value={formData.severity} onChange={handleChange} required>
+            <label htmlFor="incident-severity">Severity *</label>
+            <select
+              id="incident-severity"
+              name="severity"
+              value={formData.severity}
+              onChange={handleChange}
+              className={fieldErrors.severity ? 'input-error' : ''}
+              aria-invalid={Boolean(fieldErrors.severity)}
+              aria-describedby={fieldErrors.severity ? 'severity-error' : undefined}
+              required
+            >
               <option value="low">Low</option>
               <option value="medium">Medium</option>
               <option value="high">High</option>
               <option value="critical">Critical</option>
             </select>
+            {fieldErrors.severity && (
+              <p id="severity-error" className="field-error-text">
+                {fieldErrors.severity}
+              </p>
+            )}
           </div>
         </div>
 
         <div className="form-group">
-          <label>Description</label>
+          <label htmlFor="incident-description">Description</label>
           <textarea
+            id="incident-description"
             name="description"
             value={formData.description}
             onChange={handleChange}
@@ -505,41 +668,68 @@ function ReportIncident({ onIncidentCreated }) {
         </div>
 
         <div className="form-group">
-          <label>Location Name *</label>
+          <label htmlFor="location-name">Location Name *</label>
           <input
+            id="location-name"
             type="text"
             name="location_name"
             value={formData.location_name}
             onChange={handleChange}
-            placeholder="e.g., Cowdray Park, Bulawayo"
+            placeholder="e.g., Tsholotsho Bridge or Cowdray Park"
+            className={fieldErrors.location_name ? 'input-error' : ''}
+            aria-invalid={Boolean(fieldErrors.location_name)}
+            aria-describedby={fieldErrors.location_name ? 'location_name-error' : undefined}
             required
           />
+          {fieldErrors.location_name && (
+            <p id="location_name-error" className="field-error-text">
+              {fieldErrors.location_name}
+            </p>
+          )}
         </div>
 
         <div className="location-section">
           <h3><FiMapPin /> Location Coordinates</h3>
           <div className="form-row">
             <div className="form-group">
-              <label>Latitude *</label>
+              <label htmlFor="incident-latitude">Latitude *</label>
               <input
+                id="incident-latitude"
                 type="number"
                 name="latitude"
                 step="0.00001"
                 value={formData.latitude}
                 onChange={handleChange}
+                className={fieldErrors.latitude ? 'input-error' : ''}
+                aria-invalid={Boolean(fieldErrors.latitude)}
+                aria-describedby={fieldErrors.latitude ? 'latitude-error' : undefined}
                 required
               />
+              {fieldErrors.latitude && (
+                <p id="latitude-error" className="field-error-text">
+                  {fieldErrors.latitude}
+                </p>
+              )}
             </div>
             <div className="form-group">
-              <label>Longitude *</label>
+              <label htmlFor="incident-longitude">Longitude *</label>
               <input
+                id="incident-longitude"
                 type="number"
                 name="longitude"
                 step="0.00001"
                 value={formData.longitude}
                 onChange={handleChange}
+                className={fieldErrors.longitude ? 'input-error' : ''}
+                aria-invalid={Boolean(fieldErrors.longitude)}
+                aria-describedby={fieldErrors.longitude ? 'longitude-error' : undefined}
                 required
               />
+              {fieldErrors.longitude && (
+                <p id="longitude-error" className="field-error-text">
+                  {fieldErrors.longitude}
+                </p>
+              )}
             </div>
           </div>
           <div className="location-buttons">
@@ -636,8 +826,17 @@ function ReportIncident({ onIncidentCreated }) {
           <h3><FiUser /> Reporter Information</h3>
 
           <div className="form-group">
-            <label>Reporter Type *</label>
-            <select name="reporter_type" value={formData.reporter_type} onChange={handleChange} required>
+            <label htmlFor="reporter-type">Reporter Type *</label>
+            <select
+              id="reporter-type"
+              name="reporter_type"
+              value={formData.reporter_type}
+              onChange={handleChange}
+              className={fieldErrors.reporter_type ? 'input-error' : ''}
+              aria-invalid={Boolean(fieldErrors.reporter_type)}
+              aria-describedby={fieldErrors.reporter_type ? 'reporter_type-error' : undefined}
+              required
+            >
               <option value="individual">Individual Citizen</option>
               <option value="organization">Organization/NGO</option>
               <option value="emergency">Emergency Services</option>
@@ -645,19 +844,33 @@ function ReportIncident({ onIncidentCreated }) {
               <option value="media">Media</option>
               <option value="other">Other</option>
             </select>
+            {fieldErrors.reporter_type && (
+              <p id="reporter_type-error" className="field-error-text">
+                {fieldErrors.reporter_type}
+              </p>
+            )}
           </div>
 
           <div className="form-row">
             <div className="form-group">
-              <label>Reported By *</label>
+              <label htmlFor="reported-by">Reported By *</label>
               <input
+                id="reported-by"
                 type="text"
                 name="reported_by"
                 value={formData.reported_by}
                 onChange={handleChange}
                 placeholder="Your full name"
+                className={fieldErrors.reported_by ? 'input-error' : ''}
+                aria-invalid={Boolean(fieldErrors.reported_by)}
+                aria-describedby={fieldErrors.reported_by ? 'reported_by-error' : undefined}
                 required
               />
+              {fieldErrors.reported_by && (
+                <p id="reported_by-error" className="field-error-text">
+                  {fieldErrors.reported_by}
+                </p>
+              )}
             </div>
             {(formData.reporter_type === 'organization' || formData.reporter_type === 'emergency' || formData.reporter_type === 'government') && (
               <div className="form-group">
@@ -675,73 +888,96 @@ function ReportIncident({ onIncidentCreated }) {
 
           <div className="form-row">
             <div className="form-group">
-              <label><FiPhone /> Contact Number</label>
+              <label htmlFor="reporter-contact"><FiPhone /> Contact Number</label>
               <input
+                id="reporter-contact"
                 type="tel"
                 name="reporter_contact"
                 value={formData.reporter_contact}
                 onChange={handleChange}
                 placeholder="+263 77 XXX XXXX"
+                className={fieldErrors.reporter_contact ? 'input-error' : ''}
+                aria-invalid={Boolean(fieldErrors.reporter_contact)}
+                aria-describedby={fieldErrors.reporter_contact ? 'reporter_contact-error' : undefined}
               />
+              {fieldErrors.reporter_contact && (
+                <p id="reporter_contact-error" className="field-error-text">
+                  {fieldErrors.reporter_contact}
+                </p>
+              )}
             </div>
             <div className="form-group">
-              <label><FiMail /> Email</label>
+              <label htmlFor="reporter-email"><FiMail /> Email</label>
               <input
+                id="reporter-email"
                 type="email"
                 name="reporter_email"
                 value={formData.reporter_email}
                 onChange={handleChange}
                 placeholder="your.email@example.com"
+                className={fieldErrors.reporter_email ? 'input-error' : ''}
+                aria-invalid={Boolean(fieldErrors.reporter_email)}
+                aria-describedby={fieldErrors.reporter_email ? 'reporter_email-error' : undefined}
               />
+              {fieldErrors.reporter_email && (
+                <p id="reporter_email-error" className="field-error-text">
+                  {fieldErrors.reporter_email}
+                </p>
+              )}
             </div>
           </div>
         </div>
 
         <div className="form-group">
-          <label>Photo (Optional)</label>
-          <input type="file" onChange={handleFileChange} accept="image/*" />
+          <label htmlFor="incident-photo">Photo (Optional, up to 5 MB for offline storage)</label>
+          <input
+            ref={fileInputRef}
+            id="incident-photo"
+            type="file"
+            onChange={handleFileChange}
+            accept="image/*"
+          />
+          {photoFile && (
+            <div className="attached-photo-pill">
+              <FiImage aria-hidden="true" />
+              <span>
+                {photoFile.name} ({formatBytes(photoFile.size)})
+              </span>
+              <button
+                type="button"
+                className="btn-clear-photo"
+                onClick={handleClearPhoto}
+              >
+                Remove
+              </button>
+            </div>
+          )}
+          {photoWarning && (
+            <p className="field-warning-text">{photoWarning}</p>
+          )}
         </div>
 
-        {submitAlert && (
+        {submitFeedback && (
           <div
-            role="alert"
-            className={`submit-alert submit-alert-${submitAlert.type}`}
+            role={submitFeedback.type === 'offline_saved' ? 'status' : 'alert'}
+            className={`submit-feedback ${submitFeedback.type}`}
           >
-            <p className="submit-alert-title">{submitAlert.title}</p>
-            {submitAlert.messages && submitAlert.messages.length > 1 && (
-              <ul className="submit-alert-list">
-                {submitAlert.messages.map((msg, idx) => (
-                  <li key={`${msg}-${idx}`}>{msg}</li>
-                ))}
-              </ul>
-            )}
-            {submitAlert.note && (
-              <p className="submit-alert-note">{submitAlert.note}</p>
-            )}
-            {submitAlert.photoWarning && (
-              <p className="submit-alert-note submit-alert-photo-warning">
-                Photo not saved offline: Offline storage saves text fields only. Please re-attach your photo when you are back online.
-              </p>
-            )}
-            {submitAlert.type === 'server' && (
-              <div className="submit-alert-actions">
+            <p className="submit-feedback-message">{submitFeedback.message}</p>
+            {submitFeedback.type === 'server_error' && (
+              <div className="submit-feedback-actions">
                 <button
                   type="button"
-                  className="btn-alert-retry"
+                  className="btn-feedback-retry"
                   disabled={loading}
-                  onClick={submitReport}
+                  onClick={submitOnline}
                 >
                   Retry Submit
                 </button>
                 <button
                   type="button"
-                  className="btn-alert-offline"
+                  className="btn-feedback-offline"
                   disabled={loading}
-                  onClick={() =>
-                    saveCurrentReportOffline(
-                      'Saved to Offline Queue! It will auto-sync as soon as the server is available.'
-                    )
-                  }
+                  onClick={handleSaveOfflineInstead}
                 >
                   Save Offline Instead
                 </button>
@@ -763,6 +999,17 @@ function ReportIncident({ onIncidentCreated }) {
           </button>
         </div>
       </form>
+
+      <OfflineQueueDrawer
+        isOpen={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        items={queuedReports}
+        effectivelyOffline={effectivelyOffline}
+        retryingId={retryingId}
+        onRetry={handleRetryQueuedItem}
+        onEdit={handleEditQueuedItem}
+        onDelete={handleDeleteQueuedItem}
+      />
     </div>
   );
 }

@@ -1,4 +1,26 @@
-const QUEUE_KEY = 'crisis_mapping_offline_queue_v1';
+import {
+  getAllQueuedReports,
+  getQueuedReport,
+  putQueuedReport,
+  deleteQueuedReport,
+  MAX_PHOTO_SIZE_BYTES,
+  LEGACY_QUEUE_KEY,
+} from './offlineStore';
+
+export { MAX_PHOTO_SIZE_BYTES, LEGACY_QUEUE_KEY };
+
+const FIELD_FRIENDLY_MESSAGES = {
+  title: 'Incident title is required.',
+  category: 'Please select a valid category.',
+  severity: 'Please select a valid severity level.',
+  latitude: 'Latitude must be between -90 and 90.',
+  longitude: 'Longitude must be between -180 and 180.',
+  location_name: 'Location name is required.',
+  reported_by: 'Reporter name is required.',
+  reporter_type: 'Please select a valid reporter type.',
+  reporter_contact: 'Contact number must be 20 characters or fewer.',
+  reporter_email: 'Email address is invalid.',
+};
 
 const FIELD_LABELS = {
   title: 'Incident Title',
@@ -9,155 +31,210 @@ const FIELD_LABELS = {
   location_name: 'Location Name',
   reported_by: 'Reported By',
   reporter_type: 'Reporter Type',
-  reporter_organization: 'Organization',
   reporter_contact: 'Contact Number',
   reporter_email: 'Email',
 };
 
-function formatFieldLabel(field) {
-  if (!field) return '';
-  if (FIELD_LABELS[field]) return FIELD_LABELS[field];
-  return field
-    .replace(/_/g, ' ')
-    .replace(/\b\w/g, (char) => char.toUpperCase());
-}
+export function parseServerErrors(status, payload) {
+  const fieldErrors = {};
 
-export function isClientErrorStatus(status) {
-  return typeof status === 'number' && status >= 400 && status < 500;
-}
+  if (payload && Array.isArray(payload.errors) && payload.errors.length > 0) {
+    payload.errors.forEach((err) => {
+      const field = err.path || err.param || '';
+      const rawMsg = typeof err.msg === 'string' ? err.msg.trim() : '';
+      const message =
+        rawMsg && rawMsg.toLowerCase() !== 'invalid value'
+          ? rawMsg
+          : FIELD_FRIENDLY_MESSAGES[field] || rawMsg || 'Invalid value.';
 
-export async function parseApiErrorResponse(response) {
-  const status = response?.status ?? 0;
-  let data = null;
-
-  try {
-    data = await response.json();
-  } catch {
-    data = null;
-  }
-
-  const messages = [];
-
-  if (Array.isArray(data?.errors) && data.errors.length > 0) {
-    for (const item of data.errors) {
-      if (typeof item === 'string' && item.trim()) {
-        messages.push(item.trim());
-        continue;
-      }
-      if (item && typeof item === 'object') {
-        const rawMsg = typeof item.msg === 'string' ? item.msg.trim() : typeof item.message === 'string' ? item.message.trim() : '';
-        const field = item.path || item.param || '';
-        const label = formatFieldLabel(field);
-
-        if (rawMsg && rawMsg.toLowerCase() !== 'invalid value') {
-          messages.push(rawMsg);
-        } else if (label) {
-          messages.push(`${label} is invalid`);
-        } else if (rawMsg) {
-          messages.push(rawMsg);
+      if (field) {
+        if (!fieldErrors[field]) {
+          fieldErrors[field] = message;
         }
       }
+    });
+
+    const messages = Object.values(fieldErrors);
+    const fieldKeys = Object.keys(fieldErrors);
+
+    if (messages.length === 1) {
+      return {
+        fieldErrors,
+        summaryMessage: messages[0],
+      };
     }
-  } else if (typeof data?.error === 'string' && data.error.trim()) {
-    messages.push(data.error.trim());
-  } else if (typeof data?.message === 'string' && data.message.trim()) {
-    messages.push(data.message.trim());
+
+    if (messages.length > 1) {
+      const labels = fieldKeys.map((key) => FIELD_LABELS[key] || key);
+      return {
+        fieldErrors,
+        summaryMessage: `Please fix the highlighted fields: ${labels.join(', ')}.`,
+      };
+    }
+
+    const fallbackMsg = payload.errors
+      .map((err) => err.msg)
+      .filter(Boolean)
+      .join('; ');
+    return {
+      fieldErrors,
+      summaryMessage: fallbackMsg || 'Please check your input and try again.',
+    };
   }
 
-  const uniqueMessages = Array.from(new Set(messages));
-  if (uniqueMessages.length === 0) {
-    const fallback = status
-      ? `Server returned HTTP ${status}${response?.statusText ? ` (${response.statusText})` : ''}`
-      : 'Submission rejected by server';
-    uniqueMessages.push(fallback);
-  }
+  const serverMsg =
+    (payload && (payload.error || payload.message)) ||
+    (status >= 500
+      ? `Server error (${status}). Please retry or save this report offline.`
+      : `Submission rejected (${status}). Please check your inputs and try again.`);
 
   return {
-    status,
-    messages: uniqueMessages,
-    summary: uniqueMessages.join('; '),
+    fieldErrors,
+    summaryMessage: String(serverMsg),
   };
 }
 
-export function getOfflineQueue() {
+export function buildIncidentFormData(item) {
+  const formData = new FormData();
+  Object.entries(item).forEach(([key, val]) => {
+    if (!key.startsWith('_') && val !== undefined && val !== null) {
+      formData.append(key, val);
+    }
+  });
+
+  if (item._photo_blob) {
+    const filename = (item._photo_meta && item._photo_meta.name) || 'incident-photo.jpg';
+    formData.append('photo', item._photo_blob, filename);
+  }
+
+  return formData;
+}
+
+export async function getOfflineQueue() {
+  return getAllQueuedReports();
+}
+
+export async function enqueueOfflineReport(reportData, photoFile = null, options = {}) {
+  const localId =
+    options.localId ||
+    `offline_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+
+  const entry = {
+    ...reportData,
+    source_channel: reportData.source_channel || 'offline_sync',
+    _queued_at: options.queuedAt || new Date().toISOString(),
+    _local_id: localId,
+    _status: options.status || 'pending',
+    _last_error: options.lastError ?? null,
+    _field_errors: options.fieldErrors ?? null,
+  };
+
+  const result = await putQueuedReport(entry, photoFile);
+  const queue = await getAllQueuedReports();
+
+  return {
+    entry: result.entry,
+    queue,
+    photoDropped: result.photoDropped,
+    photoDropReason: result.photoDropReason,
+  };
+}
+
+export async function removeOfflineReport(localId) {
+  return deleteQueuedReport(localId);
+}
+
+async function submitQueuedItem(item) {
   try {
-    const raw = localStorage.getItem(QUEUE_KEY);
-    const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed : [];
+    const formData = buildIncidentFormData(item);
+    const response = await fetch('/api/incidents', {
+      method: 'POST',
+      body: formData,
+    });
+
+    if (response.ok) {
+      await deleteQueuedReport(item._local_id);
+      return { ok: true, status: response.status, localId: item._local_id };
+    }
+
+    const payload = await response.json().catch(() => ({}));
+    const { fieldErrors, summaryMessage } = parseServerErrors(response.status, payload);
+    const nextStatus = response.status >= 400 && response.status < 500 ? 'needs_fix' : 'server_error';
+
+    await putQueuedReport({
+      ...item,
+      _status: nextStatus,
+      _last_error: summaryMessage,
+      _field_errors: Object.keys(fieldErrors).length > 0 ? fieldErrors : null,
+    });
+
+    return {
+      ok: false,
+      status: response.status,
+      syncStatus: nextStatus,
+      error: summaryMessage,
+      fieldErrors,
+      localId: item._local_id,
+    };
   } catch {
-    return [];
+    const networkMsg = 'Network unreachable — will retry when connectivity returns.';
+    await putQueuedReport({
+      ...item,
+      _status: item._status === 'needs_fix' ? 'needs_fix' : 'pending',
+      _last_error: networkMsg,
+    });
+
+    return {
+      ok: false,
+      networkError: true,
+      error: networkMsg,
+      localId: item._local_id,
+    };
   }
 }
 
-export function enqueueOfflineReport(reportData, options = {}) {
-  const queue = getOfflineQueue();
-  const entry = {
-    ...reportData,
-    source_channel: 'offline_sync',
-    _queued_at: new Date().toISOString(),
-    _local_id: `offline_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-    ...(options.hadPhoto ? { _had_photo: true } : {}),
-  };
-  queue.push(entry);
-  localStorage.setItem(QUEUE_KEY, JSON.stringify(queue));
-  return entry;
+export async function syncSingleOfflineReport(localId) {
+  const item = await getQueuedReport(localId);
+  if (!item) {
+    const queue = await getAllQueuedReports();
+    return { ok: false, notFound: true, queue };
+  }
+
+  const result = await submitQueuedItem(item);
+  const queue = await getAllQueuedReports();
+  return { ...result, queue };
 }
 
-export function removeOfflineReport(localId) {
-  const next = getOfflineQueue().filter((item) => item._local_id !== localId);
-  localStorage.setItem(QUEUE_KEY, JSON.stringify(next));
-  return next;
-}
-
-export async function syncOfflineQueue(options = {}) {
-  const { skipClientErrors = false } = options;
-  const queue = getOfflineQueue();
-  if (queue.length === 0) return { synced: 0, failed: 0, remaining: 0 };
+export async function syncOfflineQueue({ includeNeedsFix = false } = {}) {
+  const queue = await getAllQueuedReports();
+  if (queue.length === 0) {
+    return { synced: 0, remaining: 0, skippedNeedsFix: 0, failed: 0, queue: [] };
+  }
 
   let synced = 0;
+  let skippedNeedsFix = 0;
   let failed = 0;
-  const remaining = [];
 
   for (const item of queue) {
-    if (skipClientErrors && isClientErrorStatus(item._last_status)) {
-      remaining.push(item);
+    if (!includeNeedsFix && item._status === 'needs_fix') {
+      skippedNeedsFix += 1;
       continue;
     }
 
-    try {
-      const formData = new FormData();
-      Object.entries(item).forEach(([key, val]) => {
-        if (!key.startsWith('_') && val !== undefined && val !== null) {
-          formData.append(key, val);
-        }
-      });
-
-      const response = await fetch('/api/incidents', {
-        method: 'POST',
-        body: formData,
-      });
-
-      if (response.ok) {
-        synced += 1;
-      } else {
-        const parsedError = await parseApiErrorResponse(response);
-        failed += 1;
-        remaining.push({
-          ...item,
-          _last_status: response.status,
-          _last_error: parsedError.summary,
-        });
-      }
-    } catch {
+    const res = await submitQueuedItem(item);
+    if (res.ok) {
+      synced += 1;
+    } else {
       failed += 1;
-      remaining.push({
-        ...item,
-        _last_status: null,
-        _last_error: 'Network unreachable — will retry when online',
-      });
     }
   }
 
-  localStorage.setItem(QUEUE_KEY, JSON.stringify(remaining));
-  return { synced, failed, remaining: remaining.length };
+  const updatedQueue = await getAllQueuedReports();
+  return {
+    synced,
+    remaining: updatedQueue.length,
+    skippedNeedsFix,
+    failed,
+    queue: updatedQueue,
+  };
 }
