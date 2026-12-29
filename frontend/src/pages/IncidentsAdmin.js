@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { FiDownload, FiFileText, FiFilter, FiSearch, FiEdit, FiTrash2, FiEye } from 'react-icons/fi';
+import { FiDownload, FiFileText, FiFilter, FiSearch, FiEdit, FiTrash2, FiEye, FiUpload, FiMap } from 'react-icons/fi';
+import CsvImportModal from '../components/CsvImportModal';
 import './IncidentsAdmin.css';
 
-function IncidentsAdmin() {
+function IncidentsAdmin({ role = 'eoc', onRefresh }) {
   const [incidents, setIncidents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -15,26 +16,36 @@ function IncidentsAdmin() {
     endDate: '',
   });
   const [showFilters, setShowFilters] = useState(false);
+  const [showImportModal, setShowImportModal] = useState(false);
+
+  const buildFilterQueryParams = useCallback(() => {
+    const queryParams = new URLSearchParams();
+    Object.entries(filters).forEach(([key, value]) => {
+      if (value) queryParams.append(key, value);
+    });
+    if (role) {
+      queryParams.append('role', role);
+    }
+    return queryParams;
+  }, [filters, role]);
 
   const fetchIncidents = useCallback(async () => {
     try {
       setLoading(true);
-      const queryParams = new URLSearchParams();
+      const queryParams = buildFilterQueryParams();
 
-      Object.entries(filters).forEach(([key, value]) => {
-        if (value) queryParams.append(key, value);
+      const response = await fetch(`/api/incidents?${queryParams}`, {
+        headers: { 'x-role': role || 'eoc' },
       });
-
-      const response = await fetch(`/api/incidents?${queryParams}`);
       const data = await response.json();
-      setIncidents(data);
+      setIncidents(Array.isArray(data) ? data : []);
     } catch (error) {
       console.error('Error fetching incidents:', error);
       setError('Failed to load incidents');
     } finally {
       setLoading(false);
     }
-  }, [filters]);
+  }, [buildFilterQueryParams, role]);
 
   useEffect(() => {
     fetchIncidents();
@@ -48,21 +59,22 @@ function IncidentsAdmin() {
     }));
   };
 
-  const handleExportExcel = async () => {
+  const triggerExportDownload = async (endpoint, filename, acceptType) => {
     try {
-      const queryParams = new URLSearchParams();
-
-      Object.entries(filters).forEach(([key, value]) => {
-        if (value) queryParams.append(key, value);
+      setError('');
+      const queryParams = buildFilterQueryParams();
+      const response = await fetch(`${endpoint}?${queryParams}`, {
+        headers: {
+          Accept: acceptType,
+          'x-role': role || 'eoc',
+        },
       });
-
-      const response = await fetch(`/api/incidents/export/excel?${queryParams}`);
       if (response.ok) {
         const blob = await response.blob();
         const url = window.URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = `crisis_incidents_${new Date().toISOString().split('T')[0]}.xlsx`;
+        a.download = filename;
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
@@ -76,31 +88,38 @@ function IncidentsAdmin() {
     }
   };
 
-  const handleExportPDF = async () => {
-    try {
-      const queryParams = new URLSearchParams();
+  const handleExportExcel = () =>
+    triggerExportDownload(
+      '/api/incidents/export/excel',
+      `crisis_incidents_${new Date().toISOString().split('T')[0]}.xlsx`,
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    );
 
-      Object.entries(filters).forEach(([key, value]) => {
-        if (value) queryParams.append(key, value);
-      });
+  const handleExportPDF = () =>
+    triggerExportDownload(
+      '/api/incidents/export/pdf',
+      `crisis_incidents_${new Date().toISOString().split('T')[0]}.pdf`,
+      'application/pdf'
+    );
 
-      const response = await fetch(`/api/incidents/export/pdf?${queryParams}`);
-      if (response.ok) {
-        const blob = await response.blob();
-        const url = window.URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `crisis_incidents_${new Date().toISOString().split('T')[0]}.pdf`;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        window.URL.revokeObjectURL(url);
-      } else {
-        setError('Failed to export incidents');
-      }
-    } catch (error) {
-      console.error('Error exporting incidents:', error);
-      setError('Failed to export incidents');
+  const handleExportHXL = () =>
+    triggerExportDownload(
+      '/api/incidents/export/hxl',
+      `crisis_hxl_export_${new Date().toISOString().split('T')[0]}.csv`,
+      'text/csv'
+    );
+
+  const handleExportGeoJSON = () =>
+    triggerExportDownload(
+      '/api/incidents/export/geojson',
+      `crisis_incidents_${new Date().toISOString().split('T')[0]}.geojson`,
+      'application/geo+json'
+    );
+
+  const handleCsvImported = async () => {
+    await fetchIncidents();
+    if (onRefresh) {
+      await onRefresh();
     }
   };
 
@@ -145,23 +164,28 @@ function IncidentsAdmin() {
     return colors[status] || '#95a5a6';
   };
 
-  if (loading) {
-    return <div className="incidents-admin"><div className="loading">Loading incidents...</div></div>;
-  }
-
   return (
     <div className="incidents-admin">
       <div className="admin-header">
         <h1>Incidents Management</h1>
         <div className="admin-actions">
-          <button onClick={() => setShowFilters(!showFilters)} className="btn-filter">
+          <button type="button" onClick={() => setShowFilters(!showFilters)} className="btn-filter">
             <FiFilter /> Filters
           </button>
-          <button onClick={handleExportExcel} className="btn-export">
+          <button type="button" onClick={() => setShowImportModal(true)} className="btn-import">
+            <FiUpload /> Import CSV
+          </button>
+          <button type="button" onClick={handleExportExcel} className="btn-export">
             <FiDownload /> Export Excel
           </button>
-          <button onClick={handleExportPDF} className="btn-export">
+          <button type="button" onClick={handleExportPDF} className="btn-export">
             <FiFileText /> Export PDF
+          </button>
+          <button type="button" onClick={handleExportHXL} className="btn-export hxl">
+            <FiDownload /> Export HXL CSV
+          </button>
+          <button type="button" onClick={handleExportGeoJSON} className="btn-export geojson">
+            <FiMap /> Export GeoJSON
           </button>
         </div>
       </div>
@@ -266,7 +290,11 @@ function IncidentsAdmin() {
 
       {/* Incidents Table */}
       <div className="incidents-table-container">
-        <table className="incidents-table">
+        {loading ? (
+          <div className="loading">Loading incidents...</div>
+        ) : (
+          <>
+            <table className="incidents-table">
           <thead>
             <tr>
               <th>Title</th>
@@ -330,13 +358,22 @@ function IncidentsAdmin() {
           </tbody>
         </table>
 
-        {incidents.length === 0 && (
-          <div className="no-incidents">
-            <FiSearch />
-            <p>No incidents found matching your criteria</p>
-          </div>
+            {incidents.length === 0 && (
+              <div className="no-incidents">
+                <FiSearch />
+                <p>No incidents found matching your criteria</p>
+              </div>
+            )}
+          </>
         )}
       </div>
+
+      <CsvImportModal
+        isOpen={showImportModal}
+        onClose={() => setShowImportModal(false)}
+        onImported={handleCsvImported}
+        role={role}
+      />
     </div>
   );
 }

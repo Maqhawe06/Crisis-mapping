@@ -72,7 +72,7 @@ function App() {
               <Route path="/incidents/:id" element={<IncidentDetail role={role} />} />
               <Route path="/report" element={<ReportIncident onIncidentCreated={fetchIncidents} />} />
               <Route path="/admin/contacts" element={<ContactsAdmin />} />
-              <Route path="/admin/incidents" element={<IncidentsAdmin />} />
+              <Route path="/admin/incidents" element={<IncidentsAdmin role={role} onRefresh={fetchIncidents} />} />
             </Routes>
           </main>
           <ContactModal

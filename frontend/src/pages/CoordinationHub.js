@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
-import { FiFileText, FiDownload, FiShield, FiAlertTriangle, FiCheckCircle, FiUsers, FiRefreshCw } from 'react-icons/fi';
+import { FiFileText, FiDownload, FiShield, FiAlertTriangle, FiCheckCircle, FiUsers, FiRefreshCw, FiMap } from 'react-icons/fi';
 import { trackOutcome } from '../utils/analytics';
 import './CoordinationHub.css';
 
@@ -30,7 +30,12 @@ function CoordinationHub({ incidents, role, onRefresh }) {
       a.click();
       a.remove();
       window.URL.revokeObjectURL(url);
-      trackOutcome(filename.endsWith('.pdf') ? 'sitrep_exported' : 'hxl_exported');
+      const outcomeEvent = filename.endsWith('.pdf')
+        ? 'sitrep_exported'
+        : filename.endsWith('.geojson')
+          ? 'geojson_exported'
+          : 'hxl_exported';
+      trackOutcome(outcomeEvent);
     } catch (err) {
       console.error('Export error:', err);
       alert('Export failed. Please check that the backend server is running.');
@@ -128,6 +133,20 @@ function CoordinationHub({ incidents, role, onRefresh }) {
             className="export-btn hxl"
           >
             <FiDownload /> {downloading?.endsWith('.csv') ? 'Exporting CSV...' : 'Export HXL CSV (UN OCHA)'}
+          </button>
+          <button
+            type="button"
+            disabled={downloading !== null}
+            onClick={() =>
+              handleDownload(
+                `/api/incidents/export/geojson?role=${role || 'eoc'}`,
+                `crisis_incidents_${new Date().toISOString().split('T')[0]}.geojson`,
+                'application/geo+json'
+              )
+            }
+            className="export-btn geojson"
+          >
+            <FiMap /> {downloading?.endsWith('.geojson') ? 'Exporting GeoJSON...' : 'Export GeoJSON (GIS)'}
           </button>
           <button type="button" className="export-btn refresh" onClick={fetchCoordination}>
             <FiRefreshCw /> Refresh
