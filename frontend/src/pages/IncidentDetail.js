@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { MapContainer, TileLayer, Marker, Circle } from 'react-leaflet';
 import './IncidentDetail.css';
 import { FiArrowLeft, FiEdit2, FiTrash2, FiSend, FiCheckCircle, FiAlertCircle, FiUsers } from 'react-icons/fi';
@@ -9,10 +9,14 @@ const STATUS_STEPS = ['reported', 'verified', 'responding', 'resolved'];
 function IncidentDetail({ role = 'eoc' }) {
   const { id } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
+  const editFromQuery = new URLSearchParams(location.search).get('edit') === 'true';
+  const editFromState = Boolean(location.state?.edit);
+  const initialEditMode = editFromQuery || editFromState;
   const [incident, setIncident] = useState(null);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
-  const [isEditing, setIsEditing] = useState(false);
+  const [isEditing, setIsEditing] = useState(initialEditMode);
   const [formData, setFormData] = useState({});
   const [statusUpdating, setStatusUpdating] = useState(false);
   const [dispatchForm, setDispatchForm] = useState({
@@ -52,8 +56,22 @@ function IncidentDetail({ role = 'eoc' }) {
   }, [id, role]);
 
   useEffect(() => {
+    setIsEditing(initialEditMode);
+  }, [id, initialEditMode]);
+
+  useEffect(() => {
     fetchIncident();
   }, [fetchIncident]);
+
+  const handleBack = () => {
+    if (location.state?.from) {
+      navigate(location.state.from);
+    } else if (window.history.length > 1) {
+      navigate(-1);
+    } else {
+      navigate('/incidents');
+    }
+  };
 
   const showToast = (msg, type = 'success') => {
     setFeedback({ msg, type });
@@ -129,7 +147,7 @@ function IncidentDetail({ role = 'eoc' }) {
     if (window.confirm('Are you sure you want to delete this incident?')) {
       try {
         await fetch(`/api/incidents/${id}`, { method: 'DELETE' });
-        navigate('/incidents');
+        handleBack();
       } catch (error) {
         console.error('Error deleting incident:', error);
       }
@@ -141,7 +159,7 @@ function IncidentDetail({ role = 'eoc' }) {
   if (notFound || !incident) {
     return (
       <div className="incident-detail">
-        <button className="back-btn" onClick={() => navigate('/incidents')}>
+        <button className="back-btn" onClick={handleBack}>
           <FiArrowLeft /> Back to Incidents
         </button>
         <div className="not-found-card">
@@ -162,7 +180,7 @@ function IncidentDetail({ role = 'eoc' }) {
 
   return (
     <div className="incident-detail">
-      <button className="back-btn" onClick={() => navigate('/incidents')}>
+      <button className="back-btn" onClick={handleBack}>
         <FiArrowLeft /> Back to Incidents
       </button>
 
