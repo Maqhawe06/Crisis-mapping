@@ -21,12 +21,14 @@
 
 .admin-actions {
   display: flex;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 10px;
 }
 
 .btn-filter,
+.btn-import,
 .btn-export {
-  padding: 12px 20px;
+  padding: 11px 16px;
   border: none;
   border-radius: 8px;
   font-size: 14px;
@@ -47,9 +49,27 @@
   background: #bdc3c7;
 }
 
+.btn-import {
+  background: linear-gradient(135deg, #2980b9 0%, #1f618d 100%);
+  color: white;
+}
+
+.btn-import:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(41, 128, 185, 0.3);
+}
+
 .btn-export {
   background: linear-gradient(135deg, #27ae60 0%, #229954 100%);
   color: white;
+}
+
+.btn-export.hxl {
+  background: linear-gradient(135deg, #1f618d 0%, #154360 100%);
+}
+
+.btn-export.geojson {
+  background: linear-gradient(135deg, #16a085 0%, #117a65 100%);
 }
 
 .btn-export:hover {

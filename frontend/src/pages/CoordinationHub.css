@@ -59,6 +59,11 @@
   color: white;
 }
 
+.export-btn.geojson {
+  background: #16a085;
+  color: white;
+}
+
 .export-btn.refresh {
   background: #ecf0f1;
   color: #2c3e50;

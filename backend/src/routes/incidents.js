@@ -8,9 +8,76 @@ const path = require('path');
 const ExcelJS = require('exceljs');
 const PDFDocument = require('pdfkit');
 const { parseFieldMessage } = require('../utils/openrouterParser');
+const {
+  MAX_CSV_ROWS,
+  MAX_CSV_BYTES,
+  INCIDENT_FIELDS,
+  parseCsvDataset,
+  suggestColumnMapping,
+  normalizeColumnMapping,
+  validateMappedRow,
+} = require('../utils/csvImport');
 
 // Setup multer for file uploads
 const upload = multer({ dest: path.join(__dirname, '../../uploads/') });
+const csvUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_CSV_BYTES },
+});
+
+function handleCsvUpload(req, res, next) {
+  csvUpload.single('file')(req, res, (err) => {
+    if (err) {
+      if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
+        return res.status(413).json({
+          error: 'CSV file exceeds the 2 MB maximum size limit. Please split the file into smaller batches of up to 2 MB and 2,000 rows.',
+        });
+      }
+      return res.status(400).json({ error: err.message || 'Failed to read uploaded CSV file.' });
+    }
+    return next();
+  });
+}
+
+// Shared incident filter helper (compatible with both SQLite and PostgreSQL)
+function buildIncidentFilterQuery(queryParams = {}) {
+  const { category, severity, status, search } = queryParams;
+  const startDate = queryParams.start_date || queryParams.startDate;
+  const endDate = queryParams.end_date || queryParams.endDate;
+
+  let whereClause = 'WHERE 1=1';
+  const params = [];
+
+  if (category && String(category).trim()) {
+    whereClause += ' AND category = $' + (params.length + 1);
+    params.push(String(category).trim());
+  }
+  if (severity && String(severity).trim()) {
+    whereClause += ' AND severity = $' + (params.length + 1);
+    params.push(String(severity).trim());
+  }
+  if (status && String(status).trim()) {
+    whereClause += ' AND status = $' + (params.length + 1);
+    params.push(String(status).trim());
+  }
+  if (search && String(search).trim()) {
+    const idx = params.length + 1;
+    whereClause += ` AND (LOWER(title) LIKE LOWER($${idx}) OR LOWER(location_name) LIKE LOWER($${idx}) OR LOWER(COALESCE(description, '')) LIKE LOWER($${idx}))`;
+    params.push(`%${String(search).trim()}%`);
+  }
+  if (startDate && String(startDate).trim()) {
+    whereClause += ' AND created_at >= $' + (params.length + 1);
+    params.push(String(startDate).trim());
+  }
+  if (endDate && String(endDate).trim()) {
+    const endRaw = String(endDate).trim();
+    const endBound = /^\d{4}-\d{2}-\d{2}$/.test(endRaw) ? `${endRaw}T23:59:59.999Z` : endRaw;
+    whereClause += ' AND created_at <= $' + (params.length + 1);
+    params.push(endBound);
+  }
+
+  return { whereClause, params };
+}
 
 // Validation middleware
 const validateIncident = [
@@ -143,7 +210,8 @@ router.get('/coordination/3w', async (req, res) => {
 // GET HXL-Tagged Humanitarian CSV Export (UN OCHA / HDX compatible)
 router.get('/export/hxl', async (req, res) => {
   try {
-    const result = await pool.query('SELECT * FROM incidents ORDER BY created_at DESC');
+    const { whereClause, params } = buildIncidentFilterQuery(req.query);
+    const result = await pool.query(`SELECT * FROM incidents ${whereClause} ORDER BY created_at DESC`, params);
     const publicMode = isPublicView(req);
     const rows = publicMode ? result.rows.map(redactForPublic) : result.rows;
 
@@ -177,6 +245,222 @@ router.get('/export/hxl', async (req, res) => {
     res.send(lines.join('\r\n'));
   } catch (err) {
     res.status(500).json({ error: err.message });
+  }
+});
+
+// GET RFC 7946 GeoJSON Export (QGIS / ArcGIS compatible)
+router.get('/export/geojson', async (req, res) => {
+  try {
+    const { whereClause, params } = buildIncidentFilterQuery(req.query);
+    const result = await pool.query(`SELECT * FROM incidents ${whereClause} ORDER BY created_at DESC`, params);
+    const publicMode = isPublicView(req);
+    const rows = publicMode ? result.rows.map(redactForPublic) : result.rows;
+
+    const features = [];
+    let skippedInvalidCoordinates = 0;
+
+    for (const incident of rows) {
+      const lat = Number(incident.latitude);
+      const lng = Number(incident.longitude);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+        skippedInvalidCoordinates += 1;
+        continue;
+      }
+
+      features.push({
+        type: 'Feature',
+        id: incident.id,
+        geometry: {
+          type: 'Point',
+          coordinates: [lng, lat],
+        },
+        properties: {
+          id: incident.id,
+          title: incident.title,
+          description: incident.description || null,
+          category: incident.category,
+          severity: incident.severity,
+          status: incident.status,
+          location_name: incident.location_name,
+          reported_by: incident.reported_by,
+          reporter_type: incident.reporter_type || 'individual',
+          reporter_organization: incident.reporter_organization || null,
+          reporter_contact: incident.reporter_contact || null,
+          reporter_email: incident.reporter_email || null,
+          affected_people: Number(incident.affected_people) || 0,
+          affected_women: Number(incident.affected_women) || 0,
+          affected_children: Number(incident.affected_children) || 0,
+          affected_elderly: Number(incident.affected_elderly) || 0,
+          affected_disabilities: Number(incident.affected_disabilities) || 0,
+          responders_count: Number(incident.responders_count) || 0,
+          estimated_damage: incident.estimated_damage || null,
+          source_channel: incident.source_channel || 'web',
+          created_at: incident.created_at,
+          updated_at: incident.updated_at,
+          privacy_redacted: Boolean(incident.privacy_redacted),
+        },
+      });
+    }
+
+    const featureCollection = {
+      type: 'FeatureCollection',
+      metadata: {
+        generated_at: new Date().toISOString(),
+        count: features.length,
+        skipped_invalid_coordinates: skippedInvalidCoordinates,
+        privacy_redacted: publicMode,
+      },
+      features,
+    };
+
+    res.setHeader('Content-Type', 'application/geo+json');
+    res.setHeader('Content-Disposition', `attachment; filename=crisis_incidents_${new Date().toISOString().split('T')[0]}.geojson`);
+    res.send(JSON.stringify(featureCollection, null, 2));
+  } catch (err) {
+    console.error('Error exporting incidents to GeoJSON:', err);
+    res.status(500).json({ error: 'Failed to export GeoJSON' });
+  }
+});
+
+// POST Synchronous Bulk CSV Import with Column Mapping & Dry-Run Validation
+router.post('/import/csv', handleCsvUpload, async (req, res) => {
+  try {
+    if (!req.file || !req.file.buffer) {
+      return res.status(400).json({ error: 'CSV file is required (multipart field "file").' });
+    }
+
+    const { headers, hxlTags, hxlRowDetected, records } = parseCsvDataset(req.file.buffer);
+    if (headers.length === 0) {
+      return res.status(400).json({ error: 'CSV file is empty or missing a header row.' });
+    }
+    if (records.length === 0) {
+      return res.status(400).json({ error: 'CSV file contains no data rows to import.' });
+    }
+    if (records.length > MAX_CSV_ROWS) {
+      return res.status(400).json({
+        error: `CSV exceeds the ${MAX_CSV_ROWS.toLocaleString()}-row synchronous import limit (found ${records.length.toLocaleString()} rows). Please split the file into batches of ${MAX_CSV_ROWS.toLocaleString()} rows or fewer.`,
+      });
+    }
+
+    let parsedMapping = null;
+    if (req.body && req.body.column_mapping !== undefined && req.body.column_mapping !== '') {
+      if (typeof req.body.column_mapping === 'string') {
+        try {
+          parsedMapping = JSON.parse(req.body.column_mapping);
+        } catch {
+          return res.status(400).json({ error: 'Invalid JSON in column_mapping.' });
+        }
+      } else if (typeof req.body.column_mapping === 'object') {
+        parsedMapping = req.body.column_mapping;
+      } else {
+        return res.status(400).json({ error: 'column_mapping must be a JSON object.' });
+      }
+    }
+
+    const dryRun = req.body && (req.body.dry_run === true || String(req.body.dry_run || '').toLowerCase() === 'true');
+    const suggestedMapping = suggestColumnMapping(headers, hxlTags);
+    const appliedMapping = parsedMapping && Object.keys(parsedMapping).length > 0
+      ? normalizeColumnMapping(parsedMapping, headers)
+      : suggestedMapping;
+
+    const evaluated = records.map((rec) => validateMappedRow(rec.raw, appliedMapping, rec.rowNumber));
+    const validEntries = evaluated.filter((e) => e.valid);
+    const invalidEntries = evaluated.filter((e) => !e.valid);
+
+    const rowErrors = invalidEntries.map((entry) => ({
+      row: entry.row,
+      errors: entry.errors,
+    }));
+
+    if (dryRun) {
+      const preview = evaluated.slice(0, 50).map((entry) => ({
+        row: entry.row,
+        valid: entry.valid,
+        incident: {
+          title: entry.incident.title,
+          category: entry.incident.category,
+          severity: entry.incident.severity,
+          status: entry.incident.status,
+          location_name: entry.incident.location_name,
+          latitude: entry.incident.latitude,
+          longitude: entry.incident.longitude,
+          reported_by: entry.incident.reported_by,
+        },
+        errors: entry.errors,
+      }));
+
+      return res.json({
+        dry_run: true,
+        headers,
+        hxl_row_detected: hxlRowDetected,
+        fields: INCIDENT_FIELDS,
+        suggested_mapping: suggestedMapping,
+        applied_mapping: appliedMapping,
+        total_rows: evaluated.length,
+        valid_rows: validEntries.length,
+        invalid_rows: invalidEntries.length,
+        preview,
+        errors: rowErrors,
+      });
+    }
+
+    // Commit valid rows synchronously
+    const importedIds = [];
+    for (const entry of validEntries) {
+      const inc = entry.incident;
+      const inserted = await pool.query(
+        `INSERT INTO incidents
+         (title, description, category, severity, status, latitude, longitude, location_name, reported_by, reporter_type, reporter_organization, reporter_contact, reporter_email, affected_people, affected_women, affected_children, affected_elderly, affected_disabilities, estimated_damage, source_channel)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
+         RETURNING id`,
+        [
+          inc.title,
+          inc.description,
+          inc.category,
+          inc.severity,
+          inc.status,
+          inc.latitude,
+          inc.longitude,
+          inc.location_name,
+          inc.reported_by,
+          inc.reporter_type,
+          inc.reporter_organization,
+          inc.reporter_contact,
+          inc.reporter_email,
+          inc.affected_people,
+          inc.affected_women,
+          inc.affected_children,
+          inc.affected_elderly,
+          inc.affected_disabilities,
+          inc.estimated_damage,
+          'csv_import',
+        ]
+      );
+
+      const incidentId = inserted.rows[0]?.id;
+      if (incidentId !== undefined && incidentId !== null) {
+        importedIds.push(incidentId);
+        await pool.query(
+          'INSERT INTO activity_log (incident_id, action, details) VALUES ($1, $2, $3)',
+          [incidentId, 'CREATED', `Incident imported via CSV (reported by ${inc.reported_by})`]
+        );
+      }
+    }
+
+    return res.status(201).json({
+      dry_run: false,
+      headers,
+      hxl_row_detected: hxlRowDetected,
+      applied_mapping: appliedMapping,
+      total_rows: evaluated.length,
+      imported_count: importedIds.length,
+      skipped_count: invalidEntries.length,
+      imported_ids: importedIds,
+      errors: rowErrors,
+    });
+  } catch (err) {
+    console.error('Error importing CSV incidents:', err);
+    res.status(500).json({ error: err.message || 'Failed to import CSV incidents' });
   }
 });
 
@@ -301,24 +585,9 @@ router.get('/export/sitrep', async (req, res) => {
 // GET all incidents with filters
 router.get('/', async (req, res) => {
   try {
-    const { category, severity, status, limit = 50, offset = 0 } = req.query;
-    let query = 'SELECT * FROM incidents WHERE 1=1';
-    const params = [];
-
-    if (category) {
-      query += ' AND category = $' + (params.length + 1);
-      params.push(category);
-    }
-    if (severity) {
-      query += ' AND severity = $' + (params.length + 1);
-      params.push(severity);
-    }
-    if (status) {
-      query += ' AND status = $' + (params.length + 1);
-      params.push(status);
-    }
-
-    query += ' ORDER BY created_at DESC LIMIT $' + (params.length + 1) + ' OFFSET $' + (params.length + 2);
+    const { limit = 50, offset = 0 } = req.query;
+    const { whereClause, params } = buildIncidentFilterQuery(req.query);
+    const query = `SELECT * FROM incidents ${whereClause} ORDER BY created_at DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`;
     params.push(limit, offset);
 
     const result = await pool.query(query, params);
@@ -608,36 +877,9 @@ router.get('/map/nearby', async (req, res) => {
 // GET export incidents to Excel
 router.get('/export/excel', async (req, res) => {
   try {
-    const { category, severity, status, start_date, end_date } = req.query;
-
-    let query = 'SELECT * FROM incidents WHERE 1=1';
-    const params = [];
-
-    if (category) {
-      query += ' AND category = $' + (params.length + 1);
-      params.push(category);
-    }
-    if (severity) {
-      query += ' AND severity = $' + (params.length + 1);
-      params.push(severity);
-    }
-    if (status) {
-      query += ' AND status = $' + (params.length + 1);
-      params.push(status);
-    }
-    if (start_date) {
-      query += ' AND created_at >= $' + (params.length + 1);
-      params.push(start_date);
-    }
-    if (end_date) {
-      query += ' AND created_at <= $' + (params.length + 1);
-      params.push(end_date);
-    }
-
-    query += ' ORDER BY created_at DESC';
-
-    const result = await pool.query(query, params);
-    const incidents = result.rows;
+    const { whereClause, params } = buildIncidentFilterQuery(req.query);
+    const result = await pool.query(`SELECT * FROM incidents ${whereClause} ORDER BY created_at DESC`, params);
+    const incidents = isPublicView(req) ? result.rows.map(redactForPublic) : result.rows;
 
     const workbook = new ExcelJS.Workbook();
     const worksheet = workbook.addWorksheet('Incidents');
@@ -710,40 +952,9 @@ router.get('/export/excel', async (req, res) => {
 // GET export incidents to PDF
 router.get('/export/pdf', async (req, res) => {
   try {
-    const { category, severity, status, start_date, end_date } = req.query;
-
-    let query = 'SELECT * FROM incidents WHERE 1=1';
-    const params = [];
-
-    if (category) {
-      query += ' AND category = $' + (params.length + 1);
-      params.push(category);
-    }
-    if (severity) {
-      query += ' AND severity = $' + (params.length + 1);
-      params.push(severity);
-    }
-    if (status) {
-      query += ' AND severity = $' + (params.length + 1);
-      params.push(severity);
-    }
-    if (status) {
-      query += ' AND status = $' + (params.length + 1);
-      params.push(status);
-    }
-    if (start_date) {
-      query += ' AND created_at >= $' + (params.length + 1);
-      params.push(start_date);
-    }
-    if (end_date) {
-      query += ' AND created_at <= $' + (params.length + 1);
-      params.push(end_date);
-    }
-
-    query += ' ORDER BY created_at DESC';
-
-    const result = await pool.query(query, params);
-    const incidents = result.rows;
+    const { whereClause, params } = buildIncidentFilterQuery(req.query);
+    const result = await pool.query(`SELECT * FROM incidents ${whereClause} ORDER BY created_at DESC`, params);
+    const incidents = isPublicView(req) ? result.rows.map(redactForPublic) : result.rows;
 
     const doc = new PDFDocument();
     const filename = `crisis_incidents_${new Date().toISOString().split('T')[0]}.pdf`;
@@ -778,7 +989,9 @@ router.get('/export/pdf', async (req, res) => {
       doc.fontSize(10);
       doc.text(`Category: ${incident.category} | Severity: ${incident.severity} | Status: ${incident.status}`);
       doc.text(`Location: ${incident.location_name}`);
-      doc.text(`Coordinates: ${incident.latitude.toFixed(4)}, ${incident.longitude.toFixed(4)}`);
+      const lat = Number(incident.latitude);
+      const lng = Number(incident.longitude);
+      doc.text(`Coordinates: ${Number.isFinite(lat) ? lat.toFixed(4) : 'N/A'}, ${Number.isFinite(lng) ? lng.toFixed(4) : 'N/A'}`);
       doc.text(`Reported by: ${incident.reported_by}`);
       doc.text(`Created: ${new Date(incident.created_at).toLocaleString()}`);
       if (incident.description) {
