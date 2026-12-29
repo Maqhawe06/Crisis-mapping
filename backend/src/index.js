@@ -4,6 +4,8 @@ const path = require('path');
 const fs = require('fs');
 const cors = require('cors');
 const bodyParser = require('body-parser');
+const { validateJwtSecret } = require('./utils/auth');
+const authRouter = require('./routes/auth');
 const incidentsRouter = require('./routes/incidents');
 const dashboardRouter = require('./routes/dashboard');
 const healthRouter = require('./routes/health');
@@ -12,17 +14,29 @@ const telemetryRouter = require('./routes/telemetry');
 const aiRouter = require('./routes/ai');
 const demographicsRouter = require('./routes/demographics');
 
+// Fail closed if JWT_SECRET is unset or shorter than 32 bytes
+try {
+  validateJwtSecret();
+} catch (err) {
+  console.error(`❌ Fatal startup error: ${err.message}`);
+  process.exit(1);
+}
+
 const app = express();
 const PORT = process.env.PORT || 5000;
 
 // Middleware
-app.use(cors({ origin: process.env.CORS_ORIGIN || '*' }));
+app.use(cors({
+  origin: process.env.CORS_ORIGIN || true,
+  credentials: true,
+}));
 app.use(bodyParser.json({ limit: '50mb' }));
 app.use(bodyParser.urlencoded({ limit: '50mb', extended: true }));
 app.use('/uploads', express.static(path.join(__dirname, '../uploads')));
 
 // Routes
 app.use('/api/health', healthRouter);
+app.use('/api/auth', authRouter);
 app.use('/api/incidents', incidentsRouter);
 app.use('/api/dashboard', dashboardRouter);
 app.use('/api/contacts', contactsRouter);

@@ -160,6 +160,18 @@ function initializeDatabase() {
     `);
     console.log('✅ Telemetry table ready');
 
+    // Create users table for role-based authentication
+    await runStatement(`
+      CREATE TABLE IF NOT EXISTS users (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        email VARCHAR(255) NOT NULL UNIQUE,
+        password_hash TEXT NOT NULL,
+        role VARCHAR(50) NOT NULL DEFAULT 'user',
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      )
+    `);
+    console.log('✅ Users table ready');
+
     // Create indexes matching schema.sql
     const indexStatements = [
       'CREATE INDEX IF NOT EXISTS idx_incidents_status ON incidents(status)',
@@ -168,6 +180,7 @@ function initializeDatabase() {
       'CREATE INDEX IF NOT EXISTS idx_incidents_created_at ON incidents(created_at DESC)',
       'CREATE INDEX IF NOT EXISTS idx_responses_incident_id ON responses(incident_id)',
       'CREATE INDEX IF NOT EXISTS idx_activity_log_incident_id ON activity_log(incident_id)',
+      'CREATE INDEX IF NOT EXISTS idx_users_email ON users(email)',
     ];
     for (const stmt of indexStatements) {
       await runStatement(stmt);

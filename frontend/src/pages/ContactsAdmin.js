@@ -1,33 +1,78 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { useNavigate, useLocation } from 'react-router-dom';
 import './ContactsAdmin.css';
 import { FiDownload, FiMail, FiUser, FiTrash2, FiEye } from 'react-icons/fi';
+import { useAuth } from '../context/AuthContext';
 
 function ContactsAdmin() {
+  const { user, loading: authLoading, clearUser } = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
   const [contacts, setContacts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  const fetchContacts = async () => {
+  const handleUnauthorized = useCallback(() => {
+    clearUser();
+    navigate('/login', { replace: true, state: { from: location } });
+  }, [clearUser, navigate, location]);
+
+  const fetchContacts = useCallback(async () => {
     try {
       setLoading(true);
-      const response = await fetch('/api/contacts');
+      setError('');
+      const response = await fetch('/api/contacts', {
+        credentials: 'include',
+      });
+      if (response.status === 401) {
+        handleUnauthorized();
+        return;
+      }
+      if (response.status === 403) {
+        setError('Access denied: Administrator privileges are required to view contacts.');
+        setContacts([]);
+        return;
+      }
+      if (!response.ok) {
+        throw new Error('Failed to load contacts');
+      }
       const data = await response.json();
-      setContacts(data);
+      setContacts(Array.isArray(data) ? data : []);
     } catch (error) {
       console.error('Error fetching contacts:', error);
       setError('Failed to load contacts');
     } finally {
       setLoading(false);
     }
-  };
+  }, [handleUnauthorized]);
 
   useEffect(() => {
+    if (authLoading) return;
+    if (!user) {
+      navigate('/login', { replace: true, state: { from: location } });
+      return;
+    }
+    if (user.role !== 'admin') {
+      setLoading(false);
+      setError('Access denied: Administrator privileges are required to view contacts.');
+      return;
+    }
     fetchContacts();
-  }, []);
+  }, [authLoading, user, navigate, location, fetchContacts]);
 
   const handleExportExcel = async () => {
     try {
-      const response = await fetch('/api/contacts/export');
+      const response = await fetch('/api/contacts/export', {
+        credentials: 'include',
+      });
+      if (response.status === 401) {
+        handleUnauthorized();
+        return;
+      }
+      if (response.status === 403) {
+        setError('Access denied: Administrator privileges are required to export contacts.');
+        return;
+      }
       if (response.ok) {
         const blob = await response.blob();
         const url = window.URL.createObjectURL(blob);
@@ -55,7 +100,16 @@ function ContactsAdmin() {
     try {
       const response = await fetch(`/api/contacts/${id}`, {
         method: 'DELETE',
+        credentials: 'include',
       });
+      if (response.status === 401) {
+        handleUnauthorized();
+        return;
+      }
+      if (response.status === 403) {
+        setError('Access denied: Administrator privileges are required to delete contacts.');
+        return;
+      }
 
       if (response.ok) {
         setContacts(contacts.filter(contact => contact.id !== id));
@@ -68,7 +122,7 @@ function ContactsAdmin() {
     }
   };
 
-  if (loading) {
+  if (authLoading || loading) {
     return <div className="contacts-admin"><div className="loading">Loading contacts...</div></div>;
   }
 

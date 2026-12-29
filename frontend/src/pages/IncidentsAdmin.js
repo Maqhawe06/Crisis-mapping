@@ -1,8 +1,13 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { FiDownload, FiFileText, FiFilter, FiSearch, FiEdit, FiTrash2, FiEye } from 'react-icons/fi';
+import { useAuth } from '../context/AuthContext';
 import './IncidentsAdmin.css';
 
 function IncidentsAdmin() {
+  const { user, loading: authLoading, clearUser } = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
   const [incidents, setIncidents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -16,29 +21,54 @@ function IncidentsAdmin() {
   });
   const [showFilters, setShowFilters] = useState(false);
 
+  const handleUnauthorized = useCallback(() => {
+    clearUser();
+    navigate('/login', { replace: true, state: { from: location } });
+  }, [clearUser, navigate, location]);
+
   const fetchIncidents = useCallback(async () => {
     try {
       setLoading(true);
+      setError('');
       const queryParams = new URLSearchParams();
 
       Object.entries(filters).forEach(([key, value]) => {
         if (value) queryParams.append(key, value);
       });
 
-      const response = await fetch(`/api/incidents?${queryParams}`);
+      const response = await fetch(`/api/incidents?${queryParams}`, {
+        credentials: 'include',
+      });
+      if (response.status === 401) {
+        handleUnauthorized();
+        return;
+      }
+      if (!response.ok) {
+        throw new Error('Failed to load incidents');
+      }
       const data = await response.json();
-      setIncidents(data);
+      setIncidents(Array.isArray(data) ? data : []);
     } catch (error) {
       console.error('Error fetching incidents:', error);
       setError('Failed to load incidents');
     } finally {
       setLoading(false);
     }
-  }, [filters]);
+  }, [filters, handleUnauthorized]);
 
   useEffect(() => {
+    if (authLoading) return;
+    if (!user) {
+      navigate('/login', { replace: true, state: { from: location } });
+      return;
+    }
+    if (user.role !== 'admin') {
+      setLoading(false);
+      setError('Access denied: Administrator privileges are required to manage incidents.');
+      return;
+    }
     fetchIncidents();
-  }, [fetchIncidents]);
+  }, [authLoading, user, navigate, location, fetchIncidents]);
 
   const handleFilterChange = (e) => {
     const { name, value } = e.target;
@@ -56,7 +86,17 @@ function IncidentsAdmin() {
         if (value) queryParams.append(key, value);
       });
 
-      const response = await fetch(`/api/incidents/export/excel?${queryParams}`);
+      const response = await fetch(`/api/incidents/export/excel?${queryParams}`, {
+        credentials: 'include',
+      });
+      if (response.status === 401) {
+        handleUnauthorized();
+        return;
+      }
+      if (response.status === 403) {
+        setError('Access denied: Administrator privileges are required to export incidents.');
+        return;
+      }
       if (response.ok) {
         const blob = await response.blob();
         const url = window.URL.createObjectURL(blob);
@@ -84,7 +124,17 @@ function IncidentsAdmin() {
         if (value) queryParams.append(key, value);
       });
 
-      const response = await fetch(`/api/incidents/export/pdf?${queryParams}`);
+      const response = await fetch(`/api/incidents/export/pdf?${queryParams}`, {
+        credentials: 'include',
+      });
+      if (response.status === 401) {
+        handleUnauthorized();
+        return;
+      }
+      if (response.status === 403) {
+        setError('Access denied: Administrator privileges are required to export incidents.');
+        return;
+      }
       if (response.ok) {
         const blob = await response.blob();
         const url = window.URL.createObjectURL(blob);
@@ -112,7 +162,16 @@ function IncidentsAdmin() {
     try {
       const response = await fetch(`/api/incidents/${id}`, {
         method: 'DELETE',
+        credentials: 'include',
       });
+      if (response.status === 401) {
+        handleUnauthorized();
+        return;
+      }
+      if (response.status === 403) {
+        setError('Access denied: Administrator privileges are required to delete incidents.');
+        return;
+      }
 
       if (response.ok) {
         setIncidents(incidents.filter(incident => incident.id !== id));
@@ -145,7 +204,7 @@ function IncidentsAdmin() {
     return colors[status] || '#95a5a6';
   };
 
-  if (loading) {
+  if (authLoading || loading) {
     return <div className="incidents-admin"><div className="loading">Loading incidents...</div></div>;
   }
 

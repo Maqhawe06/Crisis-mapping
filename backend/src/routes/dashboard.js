@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const pool = require('../database/db');
+const { optionalAuth } = require('../middleware/auth');
 
 // GET dashboard summary
 router.get('/summary', async (req, res) => {
@@ -59,14 +60,27 @@ router.get('/by-severity', async (req, res) => {
 });
 
 // GET recent activity
-router.get('/recent-activity', async (req, res) => {
+router.get('/recent-activity', optionalAuth, async (req, res) => {
   try {
     const result = await pool.query(`
       SELECT * FROM incidents
       ORDER BY updated_at DESC
       LIMIT 20
     `);
-    res.json(result.rows);
+    const isAdmin = req.user && req.user.role === 'admin';
+    const rows = isAdmin
+      ? result.rows
+      : result.rows.map((incident) => ({
+          ...incident,
+          reported_by:
+            incident.reporter_type === 'emergency' || incident.reporter_type === 'government'
+              ? incident.reporter_organization || 'Official Agency'
+              : 'Redacted (Do No Harm)',
+          reporter_contact: null,
+          reporter_email: null,
+          privacy_redacted: true,
+        }));
+    res.json(rows);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

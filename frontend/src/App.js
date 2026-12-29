@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { AuthProvider } from './context/AuthContext';
 import { LanguageProvider } from './context/LanguageContext';
 import Navbar from './components/Navbar';
 import LanguagePortal from './components/LanguagePortal';
@@ -12,6 +13,7 @@ import Map from './pages/Map';
 import ContactsAdmin from './pages/ContactsAdmin';
 import IncidentsAdmin from './pages/IncidentsAdmin';
 import CoordinationHub from './pages/CoordinationHub';
+import Login from './pages/Login';
 import DemographicsForecast from './pages/DemographicsForecast';
 import './App.css';
 
@@ -29,6 +31,7 @@ function App() {
     try {
       const response = await fetch(`/api/incidents?role=${role}`, {
         headers: { 'x-role': role },
+        credentials: 'include',
       });
       const data = await response.json();
       if (Array.isArray(data)) {
@@ -50,7 +53,8 @@ function App() {
   };
 
   return (
-    <LanguageProvider>
+    <AuthProvider>
+      <LanguageProvider>
       <BrowserRouter>
         <div className="app">
           <Navbar
@@ -71,6 +75,7 @@ function App() {
               <Route path="/incidents" element={<IncidentsList incidents={incidents} onRefresh={fetchIncidents} />} />
               <Route path="/incidents/:id" element={<IncidentDetail role={role} />} />
               <Route path="/report" element={<ReportIncident onIncidentCreated={fetchIncidents} />} />
+              <Route path="/login" element={<Login />} />
               <Route path="/admin/contacts" element={<ContactsAdmin />} />
               <Route path="/admin/incidents" element={<IncidentsAdmin />} />
             </Routes>
@@ -82,7 +87,8 @@ function App() {
           />
         </div>
       </BrowserRouter>
-    </LanguageProvider>
+      </LanguageProvider>
+    </AuthProvider>
   );
 }
 
