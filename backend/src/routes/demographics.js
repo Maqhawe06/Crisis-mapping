@@ -157,6 +157,8 @@ let liveCache = {
   weather: null,
 };
 
+let inFlightExternalFetch = null;
+
 async function fetchWorldBankLive() {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 15000);
@@ -244,44 +246,60 @@ async function getCachedExternalData(forceRefresh = false) {
     return liveCache;
   }
 
-  let worldBank = null;
-  let weather = null;
-
-  try {
-    worldBank = await fetchWorldBankLive();
-  } catch (err) {
-    console.warn('World Bank API fallback:', err.message);
-    const last = FALLBACK_WB_SERIES[FALLBACK_WB_SERIES.length - 1];
-    worldBank = {
-      source: 'verified_offline_world_bank_baseline',
-      country: 'Zimbabwe (ZWE)',
-      series: FALLBACK_WB_SERIES,
-      national_growth_pct: 2.11,
-      urban_growth_pct: 2.38,
-      latest_observed_year: last.year,
-      latest_observed_population: last.population,
-    };
+  if (inFlightExternalFetch) {
+    return inFlightExternalFetch;
   }
 
-  try {
-    weather = await fetchOpenMeteoLive();
-  } catch (err) {
-    console.warn('Open-Meteo fallback:', err.message);
-    weather = {
-      source: 'offline_seasonal_baseline',
-      location: 'Bulawayo Metro (-20.15, 28.58)',
-      total_7day_rain_mm: 34.5,
-      flood_risk_level: 'moderate',
-      daily: [],
-    };
-  }
+  inFlightExternalFetch = (async () => {
+    try {
+      const [worldBankResult, weatherResult] = await Promise.allSettled([
+        fetchWorldBankLive(),
+        fetchOpenMeteoLive(),
+      ]);
 
-  liveCache = {
-    fetchedAt: now,
-    worldBank,
-    weather,
-  };
-  return liveCache;
+      let worldBank;
+      if (worldBankResult.status === 'fulfilled') {
+        worldBank = worldBankResult.value;
+      } else {
+        console.warn('World Bank API fallback:', worldBankResult.reason?.message || worldBankResult.reason);
+        const last = FALLBACK_WB_SERIES[FALLBACK_WB_SERIES.length - 1];
+        worldBank = {
+          source: 'verified_offline_world_bank_baseline',
+          country: 'Zimbabwe (ZWE)',
+          series: FALLBACK_WB_SERIES,
+          national_growth_pct: 2.11,
+          urban_growth_pct: 2.38,
+          latest_observed_year: last.year,
+          latest_observed_population: last.population,
+        };
+      }
+
+      let weather;
+      if (weatherResult.status === 'fulfilled') {
+        weather = weatherResult.value;
+      } else {
+        console.warn('Open-Meteo fallback:', weatherResult.reason?.message || weatherResult.reason);
+        weather = {
+          source: 'offline_seasonal_baseline',
+          location: 'Bulawayo Metro (-20.15, 28.58)',
+          total_7day_rain_mm: 34.5,
+          flood_risk_level: 'moderate',
+          daily: [],
+        };
+      }
+
+      liveCache = {
+        fetchedAt: Date.now(),
+        worldBank,
+        weather,
+      };
+      return liveCache;
+    } finally {
+      inFlightExternalFetch = null;
+    }
+  })();
+
+  return inFlightExternalFetch;
 }
 
 function projectPopulation(basePop, baseYear, targetYear, annualRatePct) {
