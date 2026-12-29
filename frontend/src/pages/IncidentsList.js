@@ -1,12 +1,13 @@
-import React, { useState } from 'react';
+import React, { useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useIncidentFilters } from '../hooks/useIncidentFilters';
+import { filterIncidents } from '../utils/incidentFilters';
 import './IncidentsList.css';
 import { FiEdit2, FiTrash2, FiEye } from 'react-icons/fi';
 
 function IncidentsList({ incidents, onRefresh }) {
   const navigate = useNavigate();
-  const [filters, setFilters] = useState({ category: '', severity: '', status: '' });
-  const [searchTerm, setSearchTerm] = useState('');
+  const { filters, setFilter, clearFilters, hasActiveFilters } = useIncidentFilters();
 
   const getSeverityColor = (severity) => {
     const colors = {
@@ -39,15 +40,10 @@ function IncidentsList({ incidents, onRefresh }) {
     }
   };
 
-  const filteredIncidents = incidents.filter((incident) => {
-    return (
-      (filters.category === '' || incident.category === filters.category) &&
-      (filters.severity === '' || incident.severity === filters.severity) &&
-      (filters.status === '' || incident.status === filters.status) &&
-      (searchTerm === '' || incident.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        incident.location_name.toLowerCase().includes(searchTerm.toLowerCase()))
-    );
-  });
+  const filteredIncidents = useMemo(
+    () => filterIncidents(incidents, filters),
+    [incidents, filters]
+  );
 
   return (
     <div className="incidents-list">
@@ -61,11 +57,16 @@ function IncidentsList({ incidents, onRefresh }) {
         <input
           type="text"
           placeholder="Search by title or location..."
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
+          value={filters.q}
+          onChange={(e) => setFilter('q', e.target.value)}
           className="search-input"
+          aria-label="Search incidents by title or location"
         />
-        <select value={filters.category} onChange={(e) => setFilters({ ...filters, category: e.target.value })}>
+        <select
+          value={filters.category}
+          onChange={(e) => setFilter('category', e.target.value)}
+          aria-label="Filter by category"
+        >
           <option value="">All Categories</option>
           <option value="flood">Flood</option>
           <option value="earthquake">Earthquake</option>
@@ -76,20 +77,57 @@ function IncidentsList({ incidents, onRefresh }) {
           <option value="infrastructure">Infrastructure</option>
           <option value="other">Other</option>
         </select>
-        <select value={filters.severity} onChange={(e) => setFilters({ ...filters, severity: e.target.value })}>
+        <select
+          value={filters.severity}
+          onChange={(e) => setFilter('severity', e.target.value)}
+          aria-label="Filter by severity"
+        >
           <option value="">All Severity Levels</option>
           <option value="low">Low</option>
           <option value="medium">Medium</option>
           <option value="high">High</option>
           <option value="critical">Critical</option>
         </select>
-        <select value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value })}>
+        <select
+          value={filters.status}
+          onChange={(e) => setFilter('status', e.target.value)}
+          aria-label="Filter by status"
+        >
           <option value="">All Status</option>
           <option value="reported">Reported</option>
           <option value="verified">Verified</option>
           <option value="responding">Responding</option>
           <option value="resolved">Resolved</option>
         </select>
+        <div className="date-filter-field">
+          <label htmlFor="incidents-from-date">From:</label>
+          <input
+            id="incidents-from-date"
+            type="date"
+            value={filters.from}
+            onChange={(e) => setFilter('from', e.target.value)}
+            aria-label="Filter from start date"
+          />
+        </div>
+        <div className="date-filter-field">
+          <label htmlFor="incidents-to-date">To:</label>
+          <input
+            id="incidents-to-date"
+            type="date"
+            value={filters.to}
+            onChange={(e) => setFilter('to', e.target.value)}
+            aria-label="Filter to end date"
+          />
+        </div>
+        <button
+          type="button"
+          onClick={clearFilters}
+          className="btn-clear-filters"
+          disabled={!hasActiveFilters}
+          title="Clear all active filters"
+        >
+          Clear All
+        </button>
       </div>
 
       {/* Incidents Table */}

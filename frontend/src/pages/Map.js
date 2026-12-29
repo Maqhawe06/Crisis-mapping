@@ -1,7 +1,10 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { MapContainer, TileLayer, Marker, Popup, Circle, useMapEvents, useMap } from 'react-leaflet';
+import MarkerClusterGroup from 'react-leaflet-cluster';
 import L from 'leaflet';
+import { useIncidentFilters } from '../hooks/useIncidentFilters';
+import { filterIncidents } from '../utils/incidentFilters';
 import './Map.css';
 
 // Fix for leaflet marker icons
@@ -46,6 +49,45 @@ const SEVERITY_RADIUS_M = {
   medium: 750,
   low: 400,
 };
+
+const SEVERITY_RANK = {
+  critical: 4,
+  high: 3,
+  medium: 2,
+  low: 1,
+};
+
+export function getHighestClusterSeverity(markers) {
+  let highestSeverity = 'low';
+  let highestRank = 0;
+
+  markers.forEach((marker) => {
+    const severity =
+      marker?.options?.icon?.options?.severity ||
+      marker?.options?.severity ||
+      'low';
+    const rank = SEVERITY_RANK[severity] || 0;
+    if (rank > highestRank) {
+      highestRank = rank;
+      highestSeverity = severity;
+    }
+  });
+
+  return highestSeverity;
+}
+
+export function createClusterCustomIcon(cluster) {
+  const count = cluster.getChildCount();
+  const highestSeverity = getHighestClusterSeverity(cluster.getAllChildMarkers());
+  const size = count >= 50 ? 50 : count >= 10 ? 44 : 38;
+  const sizeClass = count >= 50 ? 'cluster-lg' : count >= 10 ? 'cluster-md' : 'cluster-sm';
+
+  return L.divIcon({
+    html: `<div class="crisis-cluster-badge cluster-sev-${highestSeverity} ${sizeClass}"><span>${count}</span></div>`,
+    className: 'crisis-cluster-icon',
+    iconSize: L.point(size, size, true),
+  });
+}
 
 function LocationMarker({ onLocationSelect }) {
   const [position, setPosition] = useState(null);
@@ -126,11 +168,19 @@ function Map({ incidents: initialIncidents, onLocationSelect, showLocationSelect
   const [lastUpdate, setLastUpdate] = useState(new Date());
   const [showHeatmap, setShowHeatmap] = useState(false);
   const [showImpactZones, setShowImpactZones] = useState(true);
+  const [showClusters, setShowClusters] = useState(true);
   const [basemap, setBasemap] = useState('dark');
-  const [severityFilter, setSeverityFilter] = useState('all');
-  const [categoryFilter, setCategoryFilter] = useState('all');
-  const [timeFilter, setTimeFilter] = useState('');
   const [fitTrigger, setFitTrigger] = useState(0);
+
+  const {
+    filters,
+    setFilter,
+    clearFilters,
+    hasActiveFilters,
+  } = useIncidentFilters({ enabled: !showLocationSelector });
+
+  const activeSeverity = filters.severity || 'all';
+  const clusteringEnabled = showClusters && !showLocationSelector;
 
   useEffect(() => {
     if (initialIncidents && initialIncidents.length > 0) {
@@ -160,17 +210,10 @@ function Map({ incidents: initialIncidents, onLocationSelect, showLocationSelect
     return () => clearInterval(interval);
   }, [initialIncidents]);
 
-  const filteredIncidents = useMemo(() => {
-    return incidents.filter((incident) => {
-      if (severityFilter !== 'all' && incident.severity !== severityFilter) return false;
-      if (categoryFilter !== 'all' && incident.category !== categoryFilter) return false;
-      if (timeFilter) {
-        const filterDate = new Date(timeFilter);
-        if (new Date(incident.created_at) < filterDate) return false;
-      }
-      return true;
-    });
-  }, [incidents, severityFilter, categoryFilter, timeFilter]);
+  const filteredIncidents = useMemo(
+    () => filterIncidents(incidents, filters),
+    [incidents, filters]
+  );
 
   const severityCounts = useMemo(() => {
     const counts = { all: incidents.length, critical: 0, high: 0, medium: 0, low: 0 };
@@ -227,6 +270,17 @@ function Map({ incidents: initialIncidents, onLocationSelect, showLocationSelect
             ))}
           </div>
 
+          {!showLocationSelector && (
+            <button
+              type="button"
+              onClick={() => setShowClusters((prev) => !prev)}
+              className={`control-btn ${showClusters ? 'active' : ''}`}
+              aria-pressed={showClusters}
+              title="Toggle marker clustering"
+            >
+              Clusters
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setShowImpactZones(!showImpactZones)}
@@ -261,8 +315,8 @@ function Map({ incidents: initialIncidents, onLocationSelect, showLocationSelect
               <button
                 key={sev}
                 type="button"
-                onClick={() => setSeverityFilter(sev)}
-                className={`sev-pill sev-${sev} ${severityFilter === sev ? 'selected' : ''}`}
+                onClick={() => setFilter('severity', sev === 'all' ? '' : sev)}
+                className={`sev-pill sev-${sev} ${activeSeverity === sev ? 'selected' : ''}`}
               >
                 <span className="sev-dot" />
                 {sev === 'all' ? 'All' : sev.charAt(0).toUpperCase() + sev.slice(1)} ({severityCounts[sev]})
@@ -271,9 +325,18 @@ function Map({ incidents: initialIncidents, onLocationSelect, showLocationSelect
           </div>
 
           <div className="map-filter-right">
+            <input
+              type="text"
+              value={filters.q}
+              onChange={(e) => setFilter('q', e.target.value)}
+              placeholder="Search title or location..."
+              className="map-search-input"
+              aria-label="Search incidents by title or location"
+            />
+
             <select
-              value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
+              value={filters.category || 'all'}
+              onChange={(e) => setFilter('category', e.target.value)}
               className="map-select"
               aria-label="Filter by category"
             >
@@ -288,26 +351,74 @@ function Map({ incidents: initialIncidents, onLocationSelect, showLocationSelect
               <option value="other">Other</option>
             </select>
 
+            <select
+              value={filters.status || 'all'}
+              onChange={(e) => setFilter('status', e.target.value)}
+              className="map-select"
+              aria-label="Filter by status"
+            >
+              <option value="all">All Status</option>
+              <option value="reported">Reported</option>
+              <option value="verified">Verified</option>
+              <option value="responding">Responding</option>
+              <option value="resolved">Resolved</option>
+            </select>
+
             <div className="time-filter">
-              <label htmlFor="time-slider">From:</label>
+              <label htmlFor="map-from-date">From:</label>
               <input
-                id="time-slider"
+                id="map-from-date"
                 type="date"
-                value={timeFilter}
-                onChange={(e) => setTimeFilter(e.target.value)}
+                value={filters.from}
+                onChange={(e) => setFilter('from', e.target.value)}
                 className="time-input"
+                aria-label="Filter from start date"
               />
-              {timeFilter && (
+              {filters.from && (
                 <button
                   type="button"
-                  onClick={() => setTimeFilter('')}
+                  onClick={() => setFilter('from', '')}
                   className="clear-filter"
-                  title="Clear time filter"
+                  title="Clear start date filter"
+                  aria-label="Clear start date filter"
                 >
                   ✕
                 </button>
               )}
             </div>
+
+            <div className="time-filter">
+              <label htmlFor="map-to-date">To:</label>
+              <input
+                id="map-to-date"
+                type="date"
+                value={filters.to}
+                onChange={(e) => setFilter('to', e.target.value)}
+                className="time-input"
+                aria-label="Filter to end date"
+              />
+              {filters.to && (
+                <button
+                  type="button"
+                  onClick={() => setFilter('to', '')}
+                  className="clear-filter"
+                  title="Clear end date filter"
+                  aria-label="Clear end date filter"
+                >
+                  ✕
+                </button>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={clearFilters}
+              className="clear-all-btn"
+              disabled={!hasActiveFilters}
+              title="Clear all active filters"
+            >
+              Clear All
+            </button>
           </div>
         </div>
       )}
@@ -365,54 +476,73 @@ function Map({ incidents: initialIncidents, onLocationSelect, showLocationSelect
             );
           })}
 
-          {filteredIncidents.map((incident) => {
-            const color = getMarkerColor(incident.severity);
-            const isCriticalActive = incident.severity === 'critical' && incident.status !== 'resolved';
-            const customIcon = new L.DivIcon({
-              className: 'custom-crisis-pin',
-              html: `
-                <div class="pin-wrapper ${isCriticalActive ? 'pin-pulse' : ''}" style="--pin-color: ${color}">
-                  <span class="pin-core"></span>
-                </div>
-              `,
-              iconSize: [24, 24],
-              iconAnchor: [12, 12],
-              popupAnchor: [0, -14],
+          {(() => {
+            const incidentMarkers = filteredIncidents.map((incident) => {
+              const color = getMarkerColor(incident.severity);
+              const isCriticalActive = incident.severity === 'critical' && incident.status !== 'resolved';
+              const customIcon = new L.DivIcon({
+                className: 'custom-crisis-pin',
+                html: `
+                  <div class="pin-wrapper ${isCriticalActive ? 'pin-pulse' : ''}" style="--pin-color: ${color}">
+                    <span class="pin-core"></span>
+                  </div>
+                `,
+                iconSize: [24, 24],
+                iconAnchor: [12, 12],
+                popupAnchor: [0, -14],
+                severity: incident.severity,
+              });
+
+              return (
+                <Marker
+                  key={incident.id}
+                  position={[incident.latitude, incident.longitude]}
+                  icon={customIcon}
+                >
+                  <Popup>
+                    <div className="popup-content">
+                      <div className="popup-badges">
+                        <span className="popup-badge" style={{ background: color }}>{incident.severity}</span>
+                        <span className={`popup-badge status-${incident.status}`}>{incident.status}</span>
+                        <span className="popup-badge cat">{incident.category}</span>
+                      </div>
+                      <h3>{incident.title}</h3>
+                      <p><strong>Location:</strong> {incident.location_name}</p>
+                      <p><strong>Reported By:</strong> {incident.reported_by}{incident.reporter_organization ? ` (${incident.reporter_organization})` : ''}</p>
+                      <div className="popup-metrics">
+                        <span><strong>Affected:</strong> {incident.affected_people || 0}</span>
+                        <span><strong>Responders:</strong> {incident.responders_count || 0}</span>
+                      </div>
+                      {incident.photo_url && (
+                        <div className="incident-photo">
+                          <img src={incident.photo_url} alt="Incident" style={{ maxWidth: '220px', maxHeight: '140px', borderRadius: '4px' }} />
+                        </div>
+                      )}
+                      <Link to={`/incidents/${incident.id}`} className="popup-dossier-link">
+                        View Full Dossier & Dispatch →
+                      </Link>
+                    </div>
+                  </Popup>
+                </Marker>
+              );
             });
 
-            return (
-              <Marker
-                key={incident.id}
-                position={[incident.latitude, incident.longitude]}
-                icon={customIcon}
-              >
-                <Popup>
-                  <div className="popup-content">
-                    <div className="popup-badges">
-                      <span className="popup-badge" style={{ background: color }}>{incident.severity}</span>
-                      <span className={`popup-badge status-${incident.status}`}>{incident.status}</span>
-                      <span className="popup-badge cat">{incident.category}</span>
-                    </div>
-                    <h3>{incident.title}</h3>
-                    <p><strong>Location:</strong> {incident.location_name}</p>
-                    <p><strong>Reported By:</strong> {incident.reported_by}{incident.reporter_organization ? ` (${incident.reporter_organization})` : ''}</p>
-                    <div className="popup-metrics">
-                      <span><strong>Affected:</strong> {incident.affected_people || 0}</span>
-                      <span><strong>Responders:</strong> {incident.responders_count || 0}</span>
-                    </div>
-                    {incident.photo_url && (
-                      <div className="incident-photo">
-                        <img src={incident.photo_url} alt="Incident" style={{ maxWidth: '220px', maxHeight: '140px', borderRadius: '4px' }} />
-                      </div>
-                    )}
-                    <Link to={`/incidents/${incident.id}`} className="popup-dossier-link">
-                      View Full Dossier & Dispatch →
-                    </Link>
-                  </div>
-                </Popup>
-              </Marker>
-            );
-          })}
+            if (clusteringEnabled) {
+              return (
+                <MarkerClusterGroup
+                  chunkedLoading
+                  zoomToBoundsOnClick
+                  spiderfyOnMaxZoom
+                  showCoverageOnHover
+                  iconCreateFunction={createClusterCustomIcon}
+                >
+                  {incidentMarkers}
+                </MarkerClusterGroup>
+              );
+            }
+
+            return incidentMarkers;
+          })()}
         </MapContainer>
 
         {!showLocationSelector && (
