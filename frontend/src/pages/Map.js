@@ -47,8 +47,43 @@ const SEVERITY_RADIUS_M = {
   low: 400,
 };
 
-function LocationMarker({ onLocationSelect }) {
-  const [position, setPosition] = useState(null);
+function normalizePosition(pos) {
+  if (!pos) return null;
+  const rawLat = Array.isArray(pos) ? pos[0] : pos.lat;
+  const rawLng = Array.isArray(pos) ? pos[1] : pos.lng;
+  if (
+    rawLat === '' ||
+    rawLat === null ||
+    rawLat === undefined ||
+    rawLng === '' ||
+    rawLng === null ||
+    rawLng === undefined
+  ) {
+    return null;
+  }
+  const lat = Number(rawLat);
+  const lng = Number(rawLng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  return { lat, lng };
+}
+
+function LocationMarker({ onLocationSelect, selectedPosition }) {
+  const map = useMap();
+  const [position, setPosition] = useState(() => normalizePosition(selectedPosition));
+
+  const normalizedSelected = useMemo(
+    () => normalizePosition(selectedPosition),
+    [selectedPosition]
+  );
+
+  useEffect(() => {
+    if (normalizedSelected) {
+      setPosition(normalizedSelected);
+      map.setView([normalizedSelected.lat, normalizedSelected.lng], Math.max(map.getZoom(), 13));
+    } else {
+      setPosition(null);
+    }
+  }, [normalizedSelected, map]);
 
   useMapEvents({
     click(e) {
@@ -120,17 +155,30 @@ function FitBoundsHelper({ trigger, incidents }) {
   return null;
 }
 
-function Map({ incidents: initialIncidents, onLocationSelect, showLocationSelector = false }) {
-  const [currentCoords, setCurrentCoords] = useState(null);
+function Map({
+  incidents: initialIncidents,
+  onLocationSelect,
+  showLocationSelector = false,
+  selectedPosition = null,
+}) {
+  const normalizedSelectedPosition = useMemo(
+    () => normalizePosition(selectedPosition),
+    [selectedPosition]
+  );
+  const [currentCoords, setCurrentCoords] = useState(() => normalizePosition(selectedPosition));
   const [incidents, setIncidents] = useState(initialIncidents || []);
   const [lastUpdate, setLastUpdate] = useState(new Date());
   const [showHeatmap, setShowHeatmap] = useState(false);
   const [showImpactZones, setShowImpactZones] = useState(true);
-  const [basemap, setBasemap] = useState('dark');
+  const [basemap, setBasemap] = useState(showLocationSelector ? 'street' : 'dark');
   const [severityFilter, setSeverityFilter] = useState('all');
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [timeFilter, setTimeFilter] = useState('');
   const [fitTrigger, setFitTrigger] = useState(0);
+
+  useEffect(() => {
+    setCurrentCoords(normalizedSelectedPosition);
+  }, [normalizedSelectedPosition]);
 
   useEffect(() => {
     if (initialIncidents && initialIncidents.length > 0) {
@@ -139,6 +187,8 @@ function Map({ incidents: initialIncidents, onLocationSelect, showLocationSelect
   }, [initialIncidents]);
 
   useEffect(() => {
+    if (showLocationSelector) return;
+
     const fetchIncidents = async () => {
       try {
         const response = await fetch('/api/incidents?limit=1000');
@@ -158,7 +208,7 @@ function Map({ incidents: initialIncidents, onLocationSelect, showLocationSelect
 
     const interval = setInterval(fetchIncidents, 30000);
     return () => clearInterval(interval);
-  }, [initialIncidents]);
+  }, [initialIncidents, showLocationSelector]);
 
   const filteredIncidents = useMemo(() => {
     return incidents.filter((incident) => {
@@ -190,6 +240,9 @@ function Map({ incidents: initialIncidents, onLocationSelect, showLocationSelect
   };
 
   const getCenter = () => {
+    if (normalizedSelectedPosition) {
+      return [normalizedSelectedPosition.lat, normalizedSelectedPosition.lng];
+    }
     if (filteredIncidents.length > 0) {
       const centerLat = filteredIncidents.reduce((sum, i) => sum + Number(i.latitude), 0) / filteredIncidents.length;
       const centerLng = filteredIncidents.reduce((sum, i) => sum + Number(i.longitude), 0) / filteredIncidents.length;
@@ -201,58 +254,60 @@ function Map({ incidents: initialIncidents, onLocationSelect, showLocationSelect
   const activeBasemap = BASEMAPS[basemap] || BASEMAPS.street;
 
   return (
-    <div className="map-wrapper">
-      <div className="map-header">
-        <div className="map-title-block">
-          <h1>Tactical Crisis Map</h1>
-          <div className="map-status">
-            <span className="incident-count">
-              {filteredIncidents.length} of {incidents.length} incidents
-            </span>
-            <span className="last-update">Updated {lastUpdate.toLocaleTimeString()}</span>
-          </div>
-        </div>
-
-        <div className="map-controls">
-          <div className="basemap-switcher" role="group" aria-label="Map style">
-            {Object.entries(BASEMAPS).map(([key, cfg]) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setBasemap(key)}
-                className={`control-btn ${basemap === key ? 'active' : ''}`}
-              >
-                {cfg.label}
-              </button>
-            ))}
+    <div className={`map-wrapper ${showLocationSelector ? 'location-selector-mode' : ''}`}>
+      {!showLocationSelector && (
+        <div className="map-header">
+          <div className="map-title-block">
+            <h1>Tactical Crisis Map</h1>
+            <div className="map-status">
+              <span className="incident-count">
+                {filteredIncidents.length} of {incidents.length} incidents
+              </span>
+              <span className="last-update">Updated {lastUpdate.toLocaleTimeString()}</span>
+            </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setShowImpactZones(!showImpactZones)}
-            className={`control-btn ${showImpactZones ? 'active' : ''}`}
-            title="Toggle severity impact zones"
-          >
-            Zones
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowHeatmap(!showHeatmap)}
-            className={`control-btn ${showHeatmap ? 'active-heat' : ''}`}
-            title="Toggle heatmap overlay"
-          >
-            Heatmap
-          </button>
-          <button
-            type="button"
-            onClick={() => setFitTrigger((t) => t + 1)}
-            className="control-btn"
-            title="Fit map to visible incidents"
-          >
-            Fit All
-          </button>
+          <div className="map-controls">
+            <div className="basemap-switcher" role="group" aria-label="Map style">
+              {Object.entries(BASEMAPS).map(([key, cfg]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setBasemap(key)}
+                  className={`control-btn ${basemap === key ? 'active' : ''}`}
+                >
+                  {cfg.label}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowImpactZones(!showImpactZones)}
+              className={`control-btn ${showImpactZones ? 'active' : ''}`}
+              title="Toggle severity impact zones"
+            >
+              Zones
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowHeatmap(!showHeatmap)}
+              className={`control-btn ${showHeatmap ? 'active-heat' : ''}`}
+              title="Toggle heatmap overlay"
+            >
+              Heatmap
+            </button>
+            <button
+              type="button"
+              onClick={() => setFitTrigger((t) => t + 1)}
+              className="control-btn"
+              title="Fit map to visible incidents"
+            >
+              Fit All
+            </button>
+          </div>
         </div>
-      </div>
+      )}
 
       {!showLocationSelector && (
         <div className="map-filter-bar">
@@ -342,7 +397,10 @@ function Map({ incidents: initialIncidents, onLocationSelect, showLocationSelect
           <FitBoundsHelper trigger={fitTrigger} incidents={filteredIncidents} />
 
           {showLocationSelector && (
-            <LocationMarker onLocationSelect={handleLocationSelect} />
+            <LocationMarker
+              onLocationSelect={handleLocationSelect}
+              selectedPosition={normalizedSelectedPosition}
+            />
           )}
 
           {showImpactZones && filteredIncidents.map((incident) => {

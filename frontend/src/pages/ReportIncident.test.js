@@ -68,12 +68,16 @@ describe('ReportIncident HTTP error handling and offline queue controls', () => 
   async function fillRequiredFields() {
     const titleInput = container.querySelector('input[name="title"]');
     const locationInput = container.querySelector('input[name="location_name"]');
+    const latitudeInput = container.querySelector('input[name="latitude"]');
+    const longitudeInput = container.querySelector('input[name="longitude"]');
     const reporterInput = container.querySelector('input[name="reported_by"]');
     const emailInput = container.querySelector('input[name="reporter_email"]');
 
     await act(async () => {
       setInputValue(titleInput, 'Flash flood near Tsholotsho bridge');
       setInputValue(locationInput, 'Tsholotsho, Matabeleland North');
+      setInputValue(latitudeInput, '-19.77');
+      setInputValue(longitudeInput, '27.75');
       setInputValue(reporterInput, 'Sipho Ndlovu');
       setInputValue(emailInput, 'sipho@example.org');
     });
