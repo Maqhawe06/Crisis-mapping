@@ -1,0 +1,150 @@
+.eoc-modal-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(15, 23, 42, 0.72);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1100;
+}
+
+.eoc-modal-content {
+  background: #ffffff;
+  border-radius: 12px;
+  width: 92%;
+  max-width: 460px;
+  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.32);
+  overflow: hidden;
+}
+
+.eoc-modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 20px 24px;
+  background: #1b2631;
+  color: #ffffff;
+}
+
+.eoc-modal-header h2 {
+  margin: 0;
+  font-size: 18px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.eoc-close-btn {
+  background: transparent;
+  border: none;
+  color: #d5dbdb;
+  font-size: 22px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  border-radius: 6px;
+}
+
+.eoc-close-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+}
+
+.eoc-modal-body {
+  padding: 22px 24px 24px;
+}
+
+.eoc-modal-description {
+  margin: 0 0 18px;
+  color: #475569;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.eoc-login-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.eoc-form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.eoc-form-group label {
+  font-size: 14px;
+  font-weight: 600;
+  color: #1e293b;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.eoc-form-group input {
+  padding: 11px 14px;
+  border: 2px solid #e2e8f0;
+  border-radius: 8px;
+  font-size: 15px;
+  font-family: inherit;
+}
+
+.eoc-form-group input:focus {
+  outline: none;
+  border-color: #1b4f72;
+}
+
+.eoc-error-message {
+  background: #fef2f2;
+  color: #b91c1c;
+  border: 1px solid #fecaca;
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 13px;
+}
+
+.eoc-form-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+  margin-top: 4px;
+}
+
+.eoc-btn-primary,
+.eoc-btn-secondary {
+  padding: 10px 16px;
+  border: none;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.eoc-btn-primary {
+  background: #c0392b;
+  color: #ffffff;
+}
+
+.eoc-btn-primary:hover:not(:disabled) {
+  background: #a93226;
+}
+
+.eoc-btn-primary:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.eoc-btn-secondary {
+  background: #e2e8f0;
+  color: #1e293b;
+}
+
+.eoc-btn-secondary:hover:not(:disabled) {
+  background: #cbd5e1;
+}

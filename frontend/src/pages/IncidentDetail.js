@@ -3,10 +3,11 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { MapContainer, TileLayer, Marker, Circle } from 'react-leaflet';
 import './IncidentDetail.css';
 import { FiArrowLeft, FiEdit2, FiTrash2, FiSend, FiCheckCircle, FiAlertCircle, FiUsers } from 'react-icons/fi';
+import { getAuthHeaders } from '../utils/auth';
 
 const STATUS_STEPS = ['reported', 'verified', 'responding', 'resolved'];
 
-function IncidentDetail({ role = 'eoc' }) {
+function IncidentDetail({ role = 'public' }) {
   const { id } = useParams();
   const navigate = useNavigate();
   const [incident, setIncident] = useState(null);
@@ -29,8 +30,8 @@ function IncidentDetail({ role = 'eoc' }) {
     try {
       setLoading(true);
       setNotFound(false);
-      const response = await fetch(`/api/incidents/${id}?role=${role}`, {
-        headers: { 'x-role': role },
+      const response = await fetch(`/api/incidents/${id}`, {
+        headers: getAuthHeaders(role),
       });
       if (!response.ok) {
         if (response.status === 404) {

@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { FiDownload, FiFileText, FiFilter, FiSearch, FiEdit, FiTrash2, FiEye } from 'react-icons/fi';
+import { getAuthHeaders } from '../utils/auth';
 import './IncidentsAdmin.css';
 
-function IncidentsAdmin() {
+function IncidentsAdmin({ role = 'public' }) {
   const [incidents, setIncidents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -25,7 +26,9 @@ function IncidentsAdmin() {
         if (value) queryParams.append(key, value);
       });
 
-      const response = await fetch(`/api/incidents?${queryParams}`);
+      const response = await fetch(`/api/incidents?${queryParams}`, {
+        headers: getAuthHeaders(role),
+      });
       const data = await response.json();
       setIncidents(data);
     } catch (error) {
@@ -34,7 +37,7 @@ function IncidentsAdmin() {
     } finally {
       setLoading(false);
     }
-  }, [filters]);
+  }, [filters, role]);
 
   useEffect(() => {
     fetchIncidents();
@@ -56,7 +59,9 @@ function IncidentsAdmin() {
         if (value) queryParams.append(key, value);
       });
 
-      const response = await fetch(`/api/incidents/export/excel?${queryParams}`);
+      const response = await fetch(`/api/incidents/export/excel?${queryParams}`, {
+        headers: getAuthHeaders(role),
+      });
       if (response.ok) {
         const blob = await response.blob();
         const url = window.URL.createObjectURL(blob);
@@ -84,7 +89,9 @@ function IncidentsAdmin() {
         if (value) queryParams.append(key, value);
       });
 
-      const response = await fetch(`/api/incidents/export/pdf?${queryParams}`);
+      const response = await fetch(`/api/incidents/export/pdf?${queryParams}`, {
+        headers: getAuthHeaders(role),
+      });
       if (response.ok) {
         const blob = await response.blob();
         const url = window.URL.createObjectURL(blob);
