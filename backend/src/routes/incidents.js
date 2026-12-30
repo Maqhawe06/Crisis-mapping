@@ -8,6 +8,7 @@ const path = require('path');
 const ExcelJS = require('exceljs');
 const PDFDocument = require('pdfkit');
 const { parseFieldMessage } = require('../utils/openrouterParser');
+const { escapeCsvCell } = require('../utils/csvSanitizer');
 
 // Setup multer for file uploads
 const upload = multer({ dest: path.join(__dirname, '../../uploads/') });
@@ -160,16 +161,36 @@ router.get('/export/hxl', async (req, res) => {
       '#capacity+responders', '#org+name', '#meta+source', '#date+reported'
     ];
 
-    const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const toFiniteNumber = (v, fallback = v) => {
+      if (v === null || v === undefined || v === '') {
+        return fallback;
+      }
+      const n = Number(v);
+      return Number.isFinite(n) ? n : fallback;
+    };
+
     const lines = [
-      headers.map(esc).join(','),
-      hxlTags.map(esc).join(','),
+      headers.map(escapeCsvCell).join(','),
+      hxlTags.map(escapeCsvCell).join(','),
       ...rows.map((i) => [
-        i.id, i.title, i.category, i.severity, i.status,
-        i.location_name, i.latitude, i.longitude, i.affected_people || 0,
-        i.affected_women || 0, i.affected_children || 0, i.affected_elderly || 0, i.affected_disabilities || 0,
-        i.responders_count || 0, i.reporter_organization || i.reported_by, i.source_channel || 'web', i.created_at
-      ].map(esc).join(','))
+        toFiniteNumber(i.id),
+        i.title,
+        i.category,
+        i.severity,
+        i.status,
+        i.location_name,
+        toFiniteNumber(i.latitude),
+        toFiniteNumber(i.longitude),
+        toFiniteNumber(i.affected_people, 0) || 0,
+        toFiniteNumber(i.affected_women, 0) || 0,
+        toFiniteNumber(i.affected_children, 0) || 0,
+        toFiniteNumber(i.affected_elderly, 0) || 0,
+        toFiniteNumber(i.affected_disabilities, 0) || 0,
+        toFiniteNumber(i.responders_count, 0) || 0,
+        i.reporter_organization || i.reported_by,
+        i.source_channel || 'web',
+        i.created_at
+      ].map(escapeCsvCell).join(','))
     ];
 
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
