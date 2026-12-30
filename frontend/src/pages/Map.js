@@ -141,7 +141,7 @@ function Map({ incidents: initialIncidents, onLocationSelect, showLocationSelect
   useEffect(() => {
     const fetchIncidents = async () => {
       try {
-        const response = await fetch('/api/incidents?limit=1000');
+        const response = await fetch('/api/incidents?limit=200');
         const data = await response.json();
         if (Array.isArray(data)) {
           setIncidents(data);
