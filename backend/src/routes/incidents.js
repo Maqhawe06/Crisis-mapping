@@ -8,22 +8,26 @@ const path = require('path');
 const ExcelJS = require('exceljs');
 const PDFDocument = require('pdfkit');
 const { parseFieldMessage } = require('../utils/openrouterParser');
+const { MAX_EXPORT_ROWS, parsePagination } = require('../utils/limits');
 
 // Setup multer for file uploads
 const upload = multer({ dest: path.join(__dirname, '../../uploads/') });
 
 // Validation middleware
 const validateIncident = [
-  body('title').trim().notEmpty().withMessage('Title is required'),
+  body('title').trim().notEmpty().withMessage('Title is required').isLength({ max: 255 }).withMessage('Title must be at most 255 characters'),
+  body('description').optional({ checkFalsy: true }).isString().isLength({ max: 5000 }).withMessage('Description must be at most 5000 characters'),
   body('category').isIn(['flood', 'earthquake', 'fire', 'conflict', 'displacement', 'disease', 'infrastructure', 'other']),
   body('severity').isIn(['low', 'medium', 'high', 'critical']),
   body('latitude').isFloat({ min: -90, max: 90 }),
   body('longitude').isFloat({ min: -180, max: 180 }),
-  body('location_name').trim().notEmpty(),
-  body('reported_by').trim().notEmpty(),
+  body('location_name').trim().notEmpty().isLength({ max: 255 }).withMessage('Location name must be at most 255 characters'),
+  body('reported_by').trim().notEmpty().isLength({ max: 255 }).withMessage('Reported by must be at most 255 characters'),
   body('reporter_type').optional().isIn(['individual', 'organization', 'emergency', 'government', 'media', 'other']),
+  body('reporter_organization').optional({ checkFalsy: true }).isString().isLength({ max: 255 }).withMessage('Reporter organization must be at most 255 characters'),
   body('reporter_contact').optional({ checkFalsy: true }).isLength({ max: 20 }),
-  body('reporter_email').optional({ checkFalsy: true }).isEmail(),
+  body('reporter_email').optional({ checkFalsy: true }).isEmail().isLength({ max: 255 }),
+  body('estimated_damage').optional({ checkFalsy: true }).isString().isLength({ max: 255 }).withMessage('Estimated damage must be at most 255 characters'),
 ];
 
 // "Do No Harm" privacy redaction for public/unauthenticated views
@@ -143,7 +147,7 @@ router.get('/coordination/3w', async (req, res) => {
 // GET HXL-Tagged Humanitarian CSV Export (UN OCHA / HDX compatible)
 router.get('/export/hxl', async (req, res) => {
   try {
-    const result = await pool.query('SELECT * FROM incidents ORDER BY created_at DESC');
+    const result = await pool.query('SELECT * FROM incidents ORDER BY created_at DESC LIMIT $1', [MAX_EXPORT_ROWS]);
     const publicMode = isPublicView(req);
     const rows = publicMode ? result.rows.map(redactForPublic) : result.rows;
 
@@ -184,13 +188,14 @@ router.get('/export/hxl', async (req, res) => {
 router.get('/export/sitrep', async (req, res) => {
   try {
     const [incidentsRes, responsesRes] = await Promise.all([
-      pool.query('SELECT * FROM incidents ORDER BY created_at DESC'),
+      pool.query('SELECT * FROM incidents ORDER BY created_at DESC LIMIT $1', [MAX_EXPORT_ROWS]),
       pool.query(`
         SELECT r.*, i.location_name, i.title as incident_title
         FROM responses r
         JOIN incidents i ON r.incident_id = i.id
         ORDER BY r.created_at DESC
-      `)
+        LIMIT $1
+      `, [MAX_EXPORT_ROWS])
     ]);
 
     const incidents = incidentsRes.rows;
@@ -301,7 +306,12 @@ router.get('/export/sitrep', async (req, res) => {
 // GET all incidents with filters
 router.get('/', async (req, res) => {
   try {
-    const { category, severity, status, limit = 50, offset = 0 } = req.query;
+    const { category, severity, status } = req.query;
+    const pagination = parsePagination(req.query, { defaultLimit: 50 });
+    if (pagination.error) {
+      return res.status(400).json({ error: pagination.error });
+    }
+    const { limit, offset } = pagination;
     let query = 'SELECT * FROM incidents WHERE 1=1';
     const params = [];
 
@@ -634,7 +644,8 @@ router.get('/export/excel', async (req, res) => {
       params.push(end_date);
     }
 
-    query += ' ORDER BY created_at DESC';
+    query += ' ORDER BY created_at DESC LIMIT $' + (params.length + 1);
+    params.push(MAX_EXPORT_ROWS);
 
     const result = await pool.query(query, params);
     const incidents = result.rows;
@@ -740,7 +751,8 @@ router.get('/export/pdf', async (req, res) => {
       params.push(end_date);
     }
 
-    query += ' ORDER BY created_at DESC';
+    query += ' ORDER BY created_at DESC LIMIT $' + (params.length + 1);
+    params.push(MAX_EXPORT_ROWS);
 
     const result = await pool.query(query, params);
     const incidents = result.rows;

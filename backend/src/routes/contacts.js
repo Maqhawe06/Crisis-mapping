@@ -3,11 +3,12 @@ const router = express.Router();
 const pool = require('../database/db');
 const { body, validationResult } = require('express-validator');
 const ExcelJS = require('exceljs');
+const { MAX_EXPORT_ROWS, parsePagination } = require('../utils/limits');
 
 // Validation middleware for contacts
 const validateContact = [
-  body('name').trim().notEmpty().withMessage('Name is required'),
-  body('email').isEmail().withMessage('Valid email is required'),
+  body('name').trim().notEmpty().withMessage('Name is required').isLength({ max: 255 }).withMessage('Name must be at most 255 characters'),
+  body('email').isEmail().withMessage('Valid email is required').isLength({ max: 255 }).withMessage('Email must be at most 255 characters'),
   body('subscription_type').optional().isIn(['newsletter', 'alerts', 'updates', 'all']),
 ];
 
@@ -47,7 +48,11 @@ router.post('/', validateContact, async (req, res) => {
 // GET all contacts (admin only)
 router.get('/', async (req, res) => {
   try {
-    const { limit = 100, offset = 0 } = req.query;
+    const pagination = parsePagination(req.query, { defaultLimit: 100 });
+    if (pagination.error) {
+      return res.status(400).json({ error: pagination.error });
+    }
+    const { limit, offset } = pagination;
     const result = await pool.query(
       'SELECT * FROM contacts WHERE is_active = true ORDER BY created_at DESC LIMIT $1 OFFSET $2',
       [limit, offset]
@@ -62,7 +67,8 @@ router.get('/', async (req, res) => {
 router.get('/export', async (req, res) => {
   try {
     const result = await pool.query(
-      'SELECT name, email, subscription_type, created_at FROM contacts WHERE is_active = true ORDER BY created_at DESC'
+      'SELECT name, email, subscription_type, created_at FROM contacts WHERE is_active = true ORDER BY created_at DESC LIMIT $1',
+      [MAX_EXPORT_ROWS]
     );
 
     const workbook = new ExcelJS.Workbook();
