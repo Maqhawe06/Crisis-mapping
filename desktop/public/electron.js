@@ -86,6 +86,7 @@ function startBackendServer() {
       ...process.env,
       ELECTRON_RUN_AS_NODE: '1',
       NODE_ENV: 'production',
+      HOST: '127.0.0.1',
       SQLITE_DB_PATH: path.join(userDataDir, 'crisis_mapping.db'),
     },
     stdio: 'inherit',
