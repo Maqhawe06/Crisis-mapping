@@ -151,11 +151,86 @@ const SCENARIO_MODIFIERS = {
   },
 };
 
+const LIVE_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
+const FALLBACK_CACHE_TTL_MS = 30 * 1000; // 30 seconds
+const LIVE_REFRESH_COOLDOWN_MS = 5 * 60 * 1000; // 5 minutes
+const FALLBACK_REFRESH_COOLDOWN_MS = 30 * 1000; // 30 seconds
+const FORECAST_RATE_LIMIT_WINDOW_MS =
+  parsePositiveInt(process.env.DEMOGRAPHICS_RATE_LIMIT_WINDOW_MS, 60 * 1000);
+const FORECAST_RATE_LIMIT_MAX =
+  parsePositiveInt(process.env.DEMOGRAPHICS_RATE_LIMIT_MAX, 30);
+
+function parsePositiveInt(value, fallback) {
+  const parsed = parseInt(value, 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+let nowFn = () => Date.now();
+let inFlightFetch = null;
+let lastRefreshAt = 0;
+
 let liveCache = {
   fetchedAt: 0,
   worldBank: null,
   weather: null,
 };
+
+function createRateLimiter({
+  windowMs = FORECAST_RATE_LIMIT_WINDOW_MS,
+  maxRequests = FORECAST_RATE_LIMIT_MAX,
+  getNow = () => nowFn(),
+  maxTrackedKeys = 1000,
+} = {}) {
+  const hits = new Map();
+
+  function pruneExpired(now) {
+    for (const [key, entry] of hits.entries()) {
+      if (now >= entry.resetAt) {
+        hits.delete(key);
+      }
+    }
+  }
+
+  function middleware(req, res, next) {
+    const now = getNow();
+    if (hits.size > maxTrackedKeys) {
+      pruneExpired(now);
+    }
+
+    const clientKey = req.ip || req.socket?.remoteAddress || 'unknown';
+    let entry = hits.get(clientKey);
+    if (!entry || now >= entry.resetAt) {
+      entry = { count: 0, resetAt: now + windowMs };
+      hits.set(clientKey, entry);
+    }
+
+    entry.count += 1;
+    const remaining = Math.max(0, maxRequests - entry.count);
+    const retryAfterSeconds = Math.max(1, Math.ceil((entry.resetAt - now) / 1000));
+
+    res.setHeader('X-RateLimit-Limit', String(maxRequests));
+    res.setHeader('X-RateLimit-Remaining', String(remaining));
+    res.setHeader('X-RateLimit-Reset', String(Math.ceil(entry.resetAt / 1000)));
+
+    if (entry.count > maxRequests) {
+      res.setHeader('Retry-After', String(retryAfterSeconds));
+      return res.status(429).json({
+        error: 'Too many forecast requests. Please try again later.',
+        retry_after_seconds: retryAfterSeconds,
+      });
+    }
+
+    return next();
+  }
+
+  middleware.reset = () => {
+    hits.clear();
+  };
+
+  return middleware;
+}
+
+const forecastRateLimiter = createRateLimiter();
 
 async function fetchWorldBankLive() {
   const controller = new AbortController();
@@ -235,53 +310,87 @@ async function fetchOpenMeteoLive() {
 }
 
 async function getCachedExternalData(forceRefresh = false) {
-  const now = Date.now();
+  const now = nowFn();
+  const hasCachedData = Boolean(liveCache.worldBank && liveCache.weather);
   const isLiveCached =
     liveCache.worldBank?.source === 'live_world_bank_api' &&
     liveCache.weather?.source === 'live_open_meteo_api';
-  const ttl = isLiveCached ? 60 * 60 * 1000 : 20 * 1000;
-  if (!forceRefresh && liveCache.worldBank && now - liveCache.fetchedAt < ttl) {
-    return liveCache;
-  }
+  const ttl = isLiveCached ? LIVE_CACHE_TTL_MS : FALLBACK_CACHE_TTL_MS;
+  const refreshCooldownMs = isLiveCached
+    ? LIVE_REFRESH_COOLDOWN_MS
+    : FALLBACK_REFRESH_COOLDOWN_MS;
 
-  let worldBank = null;
-  let weather = null;
-
-  try {
-    worldBank = await fetchWorldBankLive();
-  } catch (err) {
-    console.warn('World Bank API fallback:', err.message);
-    const last = FALLBACK_WB_SERIES[FALLBACK_WB_SERIES.length - 1];
-    worldBank = {
-      source: 'verified_offline_world_bank_baseline',
-      country: 'Zimbabwe (ZWE)',
-      series: FALLBACK_WB_SERIES,
-      national_growth_pct: 2.11,
-      urban_growth_pct: 2.38,
-      latest_observed_year: last.year,
-      latest_observed_population: last.population,
+  if (!forceRefresh && hasCachedData && now - liveCache.fetchedAt < ttl) {
+    return {
+      ...liveCache,
+      cacheStatus: 'cached',
     };
   }
 
-  try {
-    weather = await fetchOpenMeteoLive();
-  } catch (err) {
-    console.warn('Open-Meteo fallback:', err.message);
-    weather = {
-      source: 'offline_seasonal_baseline',
-      location: 'Bulawayo Metro (-20.15, 28.58)',
-      total_7day_rain_mm: 34.5,
-      flood_risk_level: 'moderate',
-      daily: [],
+  if (forceRefresh && hasCachedData && now - lastRefreshAt < refreshCooldownMs) {
+    return {
+      ...liveCache,
+      cacheStatus: 'cooldown_cached',
     };
   }
 
-  liveCache = {
-    fetchedAt: now,
-    worldBank,
-    weather,
-  };
-  return liveCache;
+  if (inFlightFetch) {
+    return inFlightFetch;
+  }
+
+  const refreshPromise = (async () => {
+    let worldBank = null;
+    let weather = null;
+
+    try {
+      worldBank = await fetchWorldBankLive();
+    } catch (err) {
+      console.warn('World Bank API fallback:', err.message);
+      const last = FALLBACK_WB_SERIES[FALLBACK_WB_SERIES.length - 1];
+      worldBank = {
+        source: 'verified_offline_world_bank_baseline',
+        country: 'Zimbabwe (ZWE)',
+        series: FALLBACK_WB_SERIES,
+        national_growth_pct: 2.11,
+        urban_growth_pct: 2.38,
+        latest_observed_year: last.year,
+        latest_observed_population: last.population,
+      };
+    }
+
+    try {
+      weather = await fetchOpenMeteoLive();
+    } catch (err) {
+      console.warn('Open-Meteo fallback:', err.message);
+      weather = {
+        source: 'offline_seasonal_baseline',
+        location: 'Bulawayo Metro (-20.15, 28.58)',
+        total_7day_rain_mm: 34.5,
+        flood_risk_level: 'moderate',
+        daily: [],
+      };
+    }
+
+    const completedAt = nowFn();
+    liveCache = {
+      fetchedAt: completedAt,
+      worldBank,
+      weather,
+    };
+    lastRefreshAt = completedAt;
+
+    return {
+      ...liveCache,
+      cacheStatus: forceRefresh ? 'refreshed' : 'fresh',
+    };
+  })().finally(() => {
+    if (inFlightFetch === refreshPromise) {
+      inFlightFetch = null;
+    }
+  });
+
+  inFlightFetch = refreshPromise;
+  return refreshPromise;
 }
 
 function projectPopulation(basePop, baseYear, targetYear, annualRatePct) {
@@ -290,7 +399,7 @@ function projectPopulation(basePop, baseYear, targetYear, annualRatePct) {
 }
 
 // GET /api/demographics/forecast?horizon=5&scenario=baseline
-router.get('/forecast', async (req, res) => {
+router.get('/forecast', forecastRateLimiter, async (req, res) => {
   try {
     const horizon = Math.min(15, Math.max(1, parseInt(req.query.horizon, 10) || 5));
     const scenarioKey = SCENARIO_MODIFIERS[req.query.scenario] ? req.query.scenario : 'baseline';
@@ -299,7 +408,7 @@ router.get('/forecast', async (req, res) => {
     const targetYear = currentYear + horizon;
 
     const forceRefresh = req.query.refresh === 'true';
-    const [{ worldBank, weather }, incidentsRes] = await Promise.all([
+    const [{ worldBank, weather, cacheStatus }, incidentsRes] = await Promise.all([
       getCachedExternalData(forceRefresh),
       pool.query(`SELECT id, title, category, severity, status, location_name, affected_people, responders_count FROM incidents WHERE status != 'resolved'`),
     ]);
@@ -420,6 +529,7 @@ router.get('/forecast', async (req, res) => {
 
     res.json({
       generated_at: new Date().toISOString(),
+      cache_status: cacheStatus,
       current_year: currentYear,
       target_year: targetYear,
       horizon_years: horizon,
@@ -453,5 +563,31 @@ router.get('/forecast', async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 });
+
+router._internals = {
+  LIVE_CACHE_TTL_MS,
+  FALLBACK_CACHE_TTL_MS,
+  LIVE_REFRESH_COOLDOWN_MS,
+  FALLBACK_REFRESH_COOLDOWN_MS,
+  FORECAST_RATE_LIMIT_WINDOW_MS,
+  FORECAST_RATE_LIMIT_MAX,
+  createRateLimiter,
+  getCachedExternalData,
+  getInFlightFetch: () => inFlightFetch,
+  setNowFn: (fn) => {
+    nowFn = typeof fn === 'function' ? fn : () => Date.now();
+  },
+  resetState: () => {
+    nowFn = () => Date.now();
+    inFlightFetch = null;
+    lastRefreshAt = 0;
+    liveCache = {
+      fetchedAt: 0,
+      worldBank: null,
+      weather: null,
+    };
+    forecastRateLimiter.reset();
+  },
+};
 
 module.exports = router;
