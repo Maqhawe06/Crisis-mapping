@@ -4,6 +4,7 @@ import { LanguageProvider } from './context/LanguageContext';
 import Navbar from './components/Navbar';
 import LanguagePortal from './components/LanguagePortal';
 import ContactModal from './components/ContactModal';
+import EocLoginModal from './components/EocLoginModal';
 import Dashboard from './pages/Dashboard';
 import IncidentsList from './pages/IncidentsList';
 import IncidentDetail from './pages/IncidentDetail';
@@ -13,22 +14,47 @@ import ContactsAdmin from './pages/ContactsAdmin';
 import IncidentsAdmin from './pages/IncidentsAdmin';
 import CoordinationHub from './pages/CoordinationHub';
 import DemographicsForecast from './pages/DemographicsForecast';
+import { getAuthHeaders, clearEocSession, verifyEocSession } from './utils/auth';
 import './App.css';
 
 function App() {
   const [incidents, setIncidents] = useState([]);
   const [isContactModalOpen, setIsContactModalOpen] = useState(false);
-  const [role, setRole] = useState(() => localStorage.getItem('crisis_role') || 'eoc');
+  const [isEocLoginOpen, setIsEocLoginOpen] = useState(false);
+  const [role, setRole] = useState('public');
+
+  useEffect(() => {
+    let active = true;
+    verifyEocSession().then((session) => {
+      if (!active) return;
+      if (session.authenticated) {
+        setRole('eoc');
+      } else {
+        setRole('public');
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleRoleChange = (nextRole) => {
-    setRole(nextRole);
-    localStorage.setItem('crisis_role', nextRole);
+    if (nextRole === 'eoc') {
+      setIsEocLoginOpen(true);
+      return;
+    }
+    clearEocSession();
+    setRole('public');
+  };
+
+  const handleEocAuthenticated = () => {
+    setRole('eoc');
   };
 
   const fetchIncidents = useCallback(async () => {
     try {
-      const response = await fetch(`/api/incidents?role=${role}`, {
-        headers: { 'x-role': role },
+      const response = await fetch('/api/incidents', {
+        headers: getAuthHeaders(role),
       });
       const data = await response.json();
       if (Array.isArray(data)) {
@@ -72,13 +98,18 @@ function App() {
               <Route path="/incidents/:id" element={<IncidentDetail role={role} />} />
               <Route path="/report" element={<ReportIncident onIncidentCreated={fetchIncidents} />} />
               <Route path="/admin/contacts" element={<ContactsAdmin />} />
-              <Route path="/admin/incidents" element={<IncidentsAdmin />} />
+              <Route path="/admin/incidents" element={<IncidentsAdmin role={role} />} />
             </Routes>
           </main>
           <ContactModal
             isOpen={isContactModalOpen}
             onClose={() => setIsContactModalOpen(false)}
             onSuccess={handleContactSuccess}
+          />
+          <EocLoginModal
+            isOpen={isEocLoginOpen}
+            onClose={() => setIsEocLoginOpen(false)}
+            onAuthenticated={handleEocAuthenticated}
           />
         </div>
       </BrowserRouter>

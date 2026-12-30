@@ -4,7 +4,7 @@ import './Navbar.css';
 import { FiMapPin, FiPlus, FiList, FiActivity, FiMail, FiSettings, FiAlertTriangle, FiLayers, FiShield, FiGlobe, FiTrendingUp } from 'react-icons/fi';
 import { useLanguage } from '../context/LanguageContext';
 
-function Navbar({ onContactClick, role = 'eoc', onRoleChange }) {
+function Navbar({ onContactClick, role = 'public', onRoleChange }) {
   const { t, openPortal } = useLanguage();
 
   return (

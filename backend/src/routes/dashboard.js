@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const pool = require('../database/db');
+const { isPublicView, redactForPublic } = require('../middleware/privacy');
 
 // GET dashboard summary
 router.get('/summary', async (req, res) => {
@@ -66,7 +67,8 @@ router.get('/recent-activity', async (req, res) => {
       ORDER BY updated_at DESC
       LIMIT 20
     `);
-    res.json(result.rows);
+    const rows = isPublicView(req) ? result.rows.map(redactForPublic) : result.rows;
+    res.json(rows);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

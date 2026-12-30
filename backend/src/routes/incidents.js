@@ -8,6 +8,12 @@ const path = require('path');
 const ExcelJS = require('exceljs');
 const PDFDocument = require('pdfkit');
 const { parseFieldMessage } = require('../utils/openrouterParser');
+const {
+  isPublicView,
+  redactForPublic,
+  redactHeatmapRows,
+  formatCoordinate,
+} = require('../middleware/privacy');
 
 // Setup multer for file uploads
 const upload = multer({ dest: path.join(__dirname, '../../uploads/') });
@@ -25,29 +31,6 @@ const validateIncident = [
   body('reporter_contact').optional({ checkFalsy: true }).isLength({ max: 20 }),
   body('reporter_email').optional({ checkFalsy: true }).isEmail(),
 ];
-
-// "Do No Harm" privacy redaction for public/unauthenticated views
-function isPublicView(req) {
-  const role = (req.headers['x-role'] || req.query.role || 'eoc').toLowerCase();
-  return role === 'public';
-}
-
-function redactForPublic(incident) {
-  const sensitive = ['conflict', 'displacement', 'disease'].includes(incident.category);
-  const lat = Number(incident.latitude);
-  const lng = Number(incident.longitude);
-  return {
-    ...incident,
-    reported_by: incident.reporter_type === 'emergency' || incident.reporter_type === 'government'
-      ? (incident.reporter_organization || 'Official Agency')
-      : 'Redacted (Do No Harm)',
-    reporter_contact: null,
-    reporter_email: null,
-    latitude: sensitive && Number.isFinite(lat) ? Number((Math.round(lat * 200) / 200).toFixed(4)) : lat,
-    longitude: sensitive && Number.isFinite(lng) ? Number((Math.round(lng * 200) / 200).toFixed(4)) : lng,
-    privacy_redacted: true,
-  };
-}
 
 // POST WhatsApp / SMS free-text message parser (OpenRouter AI + Offline Multilingual Fallback)
 router.post('/parse-message', async (req, res) => {
@@ -118,12 +101,13 @@ router.get('/coordination/3w', async (req, res) => {
     `);
 
     const uniqueOrgs = new Set(deploymentsRes.rows.map((d) => d.who_organization));
+    const gaps = isPublicView(req) ? gapsRes.rows.map(redactForPublic) : gapsRes.rows;
 
     res.json({
       summary: {
         active_deployments: deploymentsRes.rows.length,
         partner_organizations: uniqueOrgs.size,
-        unserved_gap_incidents: gapsRes.rows.length,
+        unserved_gap_incidents: gaps.length,
         sadd: saddRes.rows[0] || {
           total_affected: 0,
           total_women: 0,
@@ -133,7 +117,7 @@ router.get('/coordination/3w', async (req, res) => {
         },
       },
       deployments: deploymentsRes.rows,
-      gaps: gapsRes.rows,
+      gaps,
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -575,7 +559,8 @@ router.get('/map/heatmap', async (req, res) => {
        FROM incidents WHERE status != 'resolved'
        GROUP BY latitude, longitude, severity, category`
     );
-    res.json(result.rows);
+    const rows = isPublicView(req) ? redactHeatmapRows(result.rows) : result.rows;
+    res.json(rows);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -599,7 +584,8 @@ router.get('/map/nearby', async (req, res) => {
       [latitude, longitude, radius_km]
     );
 
-    res.json(result.rows);
+    const rows = isPublicView(req) ? result.rows.map(redactForPublic) : result.rows;
+    res.json(rows);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -637,7 +623,7 @@ router.get('/export/excel', async (req, res) => {
     query += ' ORDER BY created_at DESC';
 
     const result = await pool.query(query, params);
-    const incidents = result.rows;
+    const incidents = isPublicView(req) ? result.rows.map(redactForPublic) : result.rows;
 
     const workbook = new ExcelJS.Workbook();
     const worksheet = workbook.addWorksheet('Incidents');
@@ -724,10 +710,6 @@ router.get('/export/pdf', async (req, res) => {
       params.push(severity);
     }
     if (status) {
-      query += ' AND severity = $' + (params.length + 1);
-      params.push(severity);
-    }
-    if (status) {
       query += ' AND status = $' + (params.length + 1);
       params.push(status);
     }
@@ -743,7 +725,7 @@ router.get('/export/pdf', async (req, res) => {
     query += ' ORDER BY created_at DESC';
 
     const result = await pool.query(query, params);
-    const incidents = result.rows;
+    const incidents = isPublicView(req) ? result.rows.map(redactForPublic) : result.rows;
 
     const doc = new PDFDocument();
     const filename = `crisis_incidents_${new Date().toISOString().split('T')[0]}.pdf`;
@@ -778,7 +760,7 @@ router.get('/export/pdf', async (req, res) => {
       doc.fontSize(10);
       doc.text(`Category: ${incident.category} | Severity: ${incident.severity} | Status: ${incident.status}`);
       doc.text(`Location: ${incident.location_name}`);
-      doc.text(`Coordinates: ${incident.latitude.toFixed(4)}, ${incident.longitude.toFixed(4)}`);
+      doc.text(`Coordinates: ${formatCoordinate(incident.latitude)}, ${formatCoordinate(incident.longitude)}`);
       doc.text(`Reported by: ${incident.reported_by}`);
       doc.text(`Created: ${new Date(incident.created_at).toLocaleString()}`);
       if (incident.description) {

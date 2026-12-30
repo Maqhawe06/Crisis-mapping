@@ -2,9 +2,10 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { FiFileText, FiDownload, FiShield, FiAlertTriangle, FiCheckCircle, FiUsers, FiRefreshCw } from 'react-icons/fi';
 import { trackOutcome } from '../utils/analytics';
+import { getAuthHeaders } from '../utils/auth';
 import './CoordinationHub.css';
 
-function CoordinationHub({ incidents, role, onRefresh }) {
+function CoordinationHub({ incidents, role = 'public', onRefresh }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [sectorFilter, setSectorFilter] = useState('all');
@@ -17,7 +18,7 @@ function CoordinationHub({ incidents, role, onRefresh }) {
       const res = await fetch(endpoint, {
         headers: {
           Accept: acceptType,
-          'x-role': role || 'eoc',
+          ...getAuthHeaders(role),
         },
       });
       if (!res.ok) throw new Error(`Export failed (${res.status})`);
@@ -43,7 +44,7 @@ function CoordinationHub({ incidents, role, onRefresh }) {
     try {
       setLoading(true);
       const res = await fetch('/api/incidents/coordination/3w', {
-        headers: { 'x-role': role || 'eoc' },
+        headers: getAuthHeaders(role),
       });
       if (res.ok) {
         setData(await res.json());
@@ -120,7 +121,7 @@ function CoordinationHub({ incidents, role, onRefresh }) {
             disabled={downloading !== null}
             onClick={() =>
               handleDownload(
-                `/api/incidents/export/hxl?role=${role || 'eoc'}`,
+                '/api/incidents/export/hxl',
                 `crisis_hxl_export_${new Date().toISOString().split('T')[0]}.csv`,
                 'text/csv'
               )
