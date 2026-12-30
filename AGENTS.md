@@ -16,7 +16,7 @@ Run the following commands locally (Node.js 20+) to reproduce the checks execute
 cd frontend
 npm ci
 npm run build
-CI=true npm test -- --watchAll=false --passWithNoTests
+CI=true npm test -- --watchAll=false
 ```
 
 ### Backend (`backend/`)
@@ -24,7 +24,8 @@ CI=true npm test -- --watchAll=false --passWithNoTests
 ```bash
 cd backend
 npm ci
-npm run migrate
+SQLITE_DB_PATH="${RUNNER_TEMP:-/tmp}/crisis_mapping.db" npm run migrate
+SQLITE_DB_PATH="${RUNNER_TEMP:-/tmp}/crisis_mapping.db" npm run migrate
 find src -type f -name '*.js' -print0 | xargs -0 -n 1 node --check
 ```
 
@@ -37,7 +38,7 @@ find src -type f -name '*.js' -print0 | xargs -0 -n 1 node --check
 
 ```bash
 cd desktop
-npm ci
+ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci
 node -e "JSON.parse(require('fs').readFileSync('package.json', 'utf8'))"
 node --check public/electron.js
 node --check public/preload.js
