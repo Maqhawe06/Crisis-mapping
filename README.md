@@ -57,11 +57,24 @@ Open `http://localhost:3000`.
 
 ## 1-Click Cloud Deployment (Render.com)
 
-This repo includes [render.yaml](render.yaml) and root [package.json](package.json) to deploy both the Express API and the production React frontend as a **single free web service**:
+This repo includes [render.yaml](render.yaml) and root [package.json](package.json) to deploy both the Express API and the production React frontend as a **single free web service** on **Node.js 20**:
 
 1. Push this repository to GitHub.
 2. On [Render.com](https://render.com), select **New → Blueprint** and connect your GitHub repo.
-3. Render automatically runs `npm run build` (seeds SQLite + builds React) and `npm start`.
+3. Render automatically pins `NODE_VERSION: "20"`, runs `npm run build` (installs locked backend runtime dependencies with `npm --prefix backend ci --omit=dev`, runs idempotent database migrations via `npm --prefix backend run migrate` without inserting demo records, installs locked frontend build dependencies with `npm --prefix frontend ci --include=dev`, and compiles the React bundle), runs `npm start`, and probes `GET /api/health` before routing traffic.
+
+To reproduce the exact Render production build locally before deploying:
+
+```bash
+NODE_ENV=production npm run build
+NODE_ENV=production npm start
+```
+
+Production builds intentionally skip demo data. If you want to populate sample Bulawayo/Matabeleland incidents manually in a local or staging environment, run:
+
+```bash
+cd backend && node src/database/seed.js
+```
 
 ---
 

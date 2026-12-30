@@ -33,6 +33,20 @@ find src -type f -name '*.js' -print0 | xargs -0 -n 1 node --check
 - **Default (SQLite mode)**: `npm run migrate` applies the SQLite tables, column migrations, and indexes to `backend/crisis_mapping.db` (or `SQLITE_DB_PATH`). Safe to run repeatedly.
 - **PostgreSQL mode**: Set `USE_POSTGRES=true` along with `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, and `DB_PASSWORD` to apply `backend/src/database/schema.sql` inside a transaction.
 
+### Production / Render Blueprint Build (Root)
+
+To reproduce the exact Render Blueprint (`render.yaml`) Node 20 production build locally:
+
+```bash
+NODE_ENV=production npm run build
+NODE_ENV=production npm start
+```
+
+- `npm run build` installs locked backend runtime dependencies (`npm --prefix backend ci --omit=dev`), runs idempotent database migrations (`npm --prefix backend run migrate`), installs locked frontend build dependencies (`npm --prefix frontend ci --include=dev`), and builds the React bundle (`npm --prefix frontend run build`) served by `backend/src/index.js`.
+- Render probes `GET /api/health` (`healthCheckPath: /api/health`) and pins `NODE_VERSION: "20"`.
+- Demo seeding is intentionally excluded from production builds; for local development only, optionally populate sample incidents with `cd backend && node src/database/seed.js`.
+- When running `npm run build` or `npm start` locally in SQLite mode, set `SQLITE_DB_PATH=/tmp/crisis_mapping.db` (or restore tracked `backend/crisis_mapping.db` before committing) to avoid dirtying the tracked SQLite file.
+
 ### Desktop (`desktop/`)
 
 ```bash
