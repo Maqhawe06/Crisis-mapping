@@ -1,13 +1,80 @@
 import {
   getOfflineQueue,
   enqueueOfflineReport,
+  enqueueOfflineReportWithPhoto,
+  getOfflinePhoto,
+  restoreOfflinePhotoFile,
   removeOfflineReport,
   syncOfflineQueue,
   parseApiErrorResponse,
   isClientErrorStatus,
 } from './offlineQueue';
+import { validatePhotoFile, formatFileSize, formatPhotoType } from './photoValidation';
 
 const QUEUE_KEY = 'crisis_mapping_offline_queue_v1';
+
+function createMockIndexedDB({ failPutError = null } = {}) {
+  const storeData = new Map();
+
+  function makeRequest(executor) {
+    const req = {};
+    Promise.resolve().then(() => executor(req));
+    return req;
+  }
+
+  return {
+    storeData,
+    open: jest.fn(() => {
+      const db = {
+        objectStoreNames: { contains: () => true },
+        createObjectStore: jest.fn(),
+        close: jest.fn(),
+        transaction: () => {
+          const tx = {
+            oncomplete: null,
+            onerror: null,
+            onabort: null,
+            error: null,
+            objectStore: () => ({
+              put: (record) =>
+                makeRequest((req) => {
+                  if (failPutError) {
+                    req.error = failPutError;
+                    tx.error = failPutError;
+                    if (req.onerror) req.onerror();
+                    if (tx.onerror) tx.onerror();
+                    return;
+                  }
+                  storeData.set(record.localId, record);
+                  if (req.onsuccess) req.onsuccess();
+                  if (tx.oncomplete) tx.oncomplete();
+                }),
+              get: (key) =>
+                makeRequest((req) => {
+                  req.result = storeData.get(key) || undefined;
+                  if (req.onsuccess) req.onsuccess();
+                  if (tx.oncomplete) tx.oncomplete();
+                }),
+              delete: (key) =>
+                makeRequest((req) => {
+                  storeData.delete(key);
+                  if (req.onsuccess) req.onsuccess();
+                  if (tx.oncomplete) tx.oncomplete();
+                }),
+            }),
+          };
+          return tx;
+        },
+      };
+
+      return makeRequest((req) => {
+        req.result = db;
+        if (req.onupgradeneeded) req.onupgradeneeded();
+        if (req.onsuccess) req.onsuccess();
+      });
+    }),
+  };
+}
 
 describe('offlineQueue utilities', () => {
   beforeEach(() => {
@@ -156,5 +223,112 @@ describe('offlineQueue utilities', () => {
     const next = removeOfflineReport(first._local_id);
     expect(next).toHaveLength(1);
     expect(next[0]._local_id).toBe(second._local_id);
+  });
+
+  test('enqueueOfflineReportWithPhoto persists photo in IndexedDB, syncOfflineQueue attaches photo to FormData and deletes blob on success', async () => {
+    const mockIdb = createMockIndexedDB();
+    const originalIdb = window.indexedDB;
+    Object.defineProperty(window, 'indexedDB', { value: mockIdb, configurable: true });
+
+    try {
+      const photo = new File(['jpeg-bytes'], 'culvert.jpg', { type: 'image/jpeg' });
+      const { entry, photoSaved, photoWarning } = await enqueueOfflineReportWithPhoto(
+        { title: 'Collapsed culvert', location_name: 'Cowdray Park', reported_by: 'Thandi' },
+        photo
+      );
+
+      expect(photoSaved).toBe(true);
+      expect(photoWarning).toBeNull();
+      expect(entry._photo_saved).toBe(true);
+      expect(entry._photo_name).toBe('culvert.jpg');
+      expect(entry._photo_type).toBe('image/jpeg');
+      expect(entry._photo_size).toBe(photo.size);
+
+      const storedRecord = await getOfflinePhoto(entry._local_id);
+      expect(storedRecord).not.toBeNull();
+      expect(storedRecord.name).toBe('culvert.jpg');
+      expect(storedRecord.type).toBe('image/jpeg');
+
+      const restoredFile = await restoreOfflinePhotoFile(entry._local_id);
+      expect(restoredFile).not.toBeNull();
+      expect(restoredFile.name).toBe('culvert.jpg');
+      expect(restoredFile.type).toBe('image/jpeg');
+
+      global.fetch.mockResolvedValueOnce({ ok: true, status: 201 });
+      const syncResult = await syncOfflineQueue();
+      expect(syncResult).toEqual({ synced: 1, failed: 0, remaining: 0 });
+
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+      const [, fetchOptions] = global.fetch.mock.calls[0];
+      expect(fetchOptions.body).toBeInstanceOf(FormData);
+      const uploadedPhoto = fetchOptions.body.get('photo');
+      expect(uploadedPhoto).not.toBeNull();
+      expect(uploadedPhoto.name).toBe('culvert.jpg');
+
+      // Blob deleted after successful sync
+      expect(mockIdb.storeData.size).toBe(0);
+    } finally {
+      Object.defineProperty(window, 'indexedDB', { value: originalIdb, configurable: true });
+    }
+  });
+
+  test('removeOfflineReport deletes the stored IndexedDB photo blob', async () => {
+    const mockIdb = createMockIndexedDB();
+    const originalIdb = window.indexedDB;
+    Object.defineProperty(window, 'indexedDB', { value: mockIdb, configurable: true });
+
+    try {
+      const photo = new File(['png-bytes'], 'bridge.png', { type: 'image/png' });
+      const { entry } = await enqueueOfflineReportWithPhoto({ title: 'Bridge washout' }, photo);
+      expect(mockIdb.storeData.has(entry._local_id)).toBe(true);
+
+      removeOfflineReport(entry._local_id);
+      // Allow microtask delete to settle
+      await new Promise((r) => setTimeout(r, 10));
+      expect(mockIdb.storeData.has(entry._local_id)).toBe(false);
+    } finally {
+      Object.defineProperty(window, 'indexedDB', { value: originalIdb, configurable: true });
+    }
+  });
+
+  test('enqueueOfflineReportWithPhoto falls back to text-only queuing with warning on QuotaExceededError', async () => {
+    const quotaError = new Error('Storage quota exceeded');
+    quotaError.name = 'QuotaExceededError';
+    const mockIdb = createMockIndexedDB({ failPutError: quotaError });
+    const originalIdb = window.indexedDB;
+    Object.defineProperty(window, 'indexedDB', { value: mockIdb, configurable: true });
+
+    try {
+      const photo = new File(['webp-bytes'], 'large.webp', { type: 'image/webp' });
+      const { entry, photoSaved, photoWarning } = await enqueueOfflineReportWithPhoto(
+        { title: 'Flooded school' },
+        photo
+      );
+
+      expect(photoSaved).toBe(false);
+      expect(entry._had_photo).toBe(true);
+      expect(entry._photo_saved).toBeUndefined();
+      expect(photoWarning).toContain('Photo not saved offline');
+      expect(photoWarning).toMatch(/quota/i);
+    } finally {
+      Object.defineProperty(window, 'indexedDB', { value: originalIdb, configurable: true });
+    }
+  });
+
+  test('validatePhotoFile enforces JPEG/PNG/WebP and 5 MB limit', () => {
+    const validJpg = new File(['abc'], 'a.jpg', { type: 'image/jpeg' });
+    expect(validatePhotoFile(validJpg).valid).toBe(true);
+
+    const invalidType = new File(['abc'], 'a.gif', { type: 'image/gif' });
+    expect(validatePhotoFile(invalidType).valid).toBe(false);
+    expect(validatePhotoFile(invalidType).error).toContain('JPEG, PNG, or WebP');
+
+    const oversized = { name: 'big.png', type: 'image/png', size: 6 * 1024 * 1024 };
+    expect(validatePhotoFile(oversized).valid).toBe(false);
+    expect(validatePhotoFile(oversized).error).toContain('5 MB');
+
+    expect(formatFileSize(1536)).toBe('1.5 KB');
+    expect(formatFileSize(2 * 1024 * 1024)).toBe('2.0 MB');
+    expect(formatPhotoType('image/webp')).toBe('WebP');
   });
 });

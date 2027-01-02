@@ -5,12 +5,98 @@ const { body, validationResult } = require('express-validator');
 const multer = require('multer');
 const fs = require('fs');
 const path = require('path');
+const { v4: uuidv4 } = require('uuid');
 const ExcelJS = require('exceljs');
 const PDFDocument = require('pdfkit');
 const { parseFieldMessage } = require('../utils/openrouterParser');
 
-// Setup multer for file uploads
-const upload = multer({ dest: path.join(__dirname, '../../uploads/') });
+// Setup multer for validated image file uploads
+const UPLOADS_DIR = path.join(__dirname, '../../uploads');
+const MAX_PHOTO_SIZE_BYTES = 5 * 1024 * 1024;
+const ALLOWED_IMAGE_MIME_TYPES = {
+  'image/jpeg': '.jpg',
+  'image/png': '.png',
+  'image/webp': '.webp',
+};
+
+fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+
+function removeUploadedFile(filePath) {
+  if (!filePath) return;
+  try {
+    if (fs.existsSync(filePath)) {
+      fs.unlinkSync(filePath);
+    }
+  } catch (err) {
+    if (err.code !== 'ENOENT') {
+      console.error('Failed to remove uploaded file:', filePath, err.message);
+    }
+  }
+}
+
+function removeLocalPhotoByUrl(photoUrl) {
+  if (typeof photoUrl !== 'string' || !photoUrl.startsWith('/uploads/')) return;
+  const filename = path.basename(photoUrl);
+  if (!filename || filename === '.' || filename === '..') return;
+  const resolvedPath = path.resolve(UPLOADS_DIR, filename);
+  const resolvedUploadsDir = path.resolve(UPLOADS_DIR);
+  if (!resolvedPath.startsWith(resolvedUploadsDir + path.sep)) return;
+  removeUploadedFile(resolvedPath);
+}
+
+const storage = multer.diskStorage({
+  destination: (req, file, cb) => {
+    fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+    cb(null, UPLOADS_DIR);
+  },
+  filename: (req, file, cb) => {
+    const ext = ALLOWED_IMAGE_MIME_TYPES[file.mimetype] || '';
+    cb(null, `incident-${Date.now()}-${uuidv4()}${ext}`);
+  },
+});
+
+const upload = multer({
+  storage,
+  limits: {
+    fileSize: MAX_PHOTO_SIZE_BYTES,
+  },
+  fileFilter: (req, file, cb) => {
+    if (ALLOWED_IMAGE_MIME_TYPES[file.mimetype]) {
+      cb(null, true);
+      return;
+    }
+    const err = new Error('Unsupported photo format. Allowed formats: JPEG, PNG, WebP.');
+    err.code = 'INVALID_FILE_TYPE';
+    cb(err, false);
+  },
+});
+
+function handlePhotoUpload(req, res, next) {
+  upload.single('photo')(req, res, (err) => {
+    if (!err) return next();
+    if (req.file?.path) {
+      removeUploadedFile(req.file.path);
+    }
+    if (err.code === 'LIMIT_FILE_SIZE') {
+      return res.status(413).json({
+        error: 'Photo exceeds the 5 MB size limit. Please upload a JPEG, PNG, or WebP image up to 5 MB.',
+      });
+    }
+    if (err.code === 'INVALID_FILE_TYPE') {
+      return res.status(400).json({
+        error: err.message,
+      });
+    }
+    if (err instanceof multer.MulterError) {
+      return res.status(400).json({
+        error: `Photo upload failed: ${err.message}`,
+      });
+    }
+    return res.status(400).json({
+      error: err.message || 'Invalid photo upload.',
+    });
+  });
+}
 
 // Validation middleware
 const validateIncident = [
@@ -360,9 +446,10 @@ router.get('/:id', async (req, res) => {
 });
 
 // POST create new incident
-router.post('/', upload.single('photo'), validateIncident, async (req, res) => {
+router.post('/', handlePhotoUpload, validateIncident, async (req, res) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) {
+    removeUploadedFile(req.file?.path);
     return res.status(400).json({ errors: errors.array() });
   }
 
@@ -400,20 +487,41 @@ router.post('/', upload.single('photo'), validateIncident, async (req, res) => {
 
     res.status(201).json(result.rows[0]);
   } catch (err) {
+    removeUploadedFile(req.file?.path);
     res.status(500).json({ error: err.message });
   }
 });
 
 // PATCH update incident
-router.patch('/:id', validateIncident, async (req, res) => {
+router.patch('/:id', handlePhotoUpload, validateIncident, async (req, res) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) {
+    removeUploadedFile(req.file?.path);
     return res.status(400).json({ errors: errors.array() });
   }
 
   try {
     const { id } = req.params;
-    const { title, description, category, severity, status, latitude, longitude, location_name, reported_by, reporter_type, reporter_organization, reporter_contact, reporter_email, affected_people, estimated_damage } = req.body;
+    const existingRes = await pool.query('SELECT id, photo_url FROM incidents WHERE id = $1', [id]);
+    if (existingRes.rows.length === 0) {
+      removeUploadedFile(req.file?.path);
+      return res.status(404).json({ error: 'Incident not found' });
+    }
+
+    const existingPhotoUrl = existingRes.rows[0].photo_url || null;
+    const {
+      title, description, category, severity, status, latitude, longitude, location_name,
+      reported_by, reporter_type, reporter_organization, reporter_contact, reporter_email,
+      affected_people, estimated_damage, remove_photo,
+    } = req.body;
+
+    const shouldRemovePhoto = remove_photo === true || remove_photo === 'true' || remove_photo === '1';
+    let nextPhotoUrl = existingPhotoUrl;
+    if (req.file) {
+      nextPhotoUrl = `/uploads/${req.file.filename}`;
+    } else if (shouldRemovePhoto) {
+      nextPhotoUrl = null;
+    }
 
     const result = await pool.query(
       `UPDATE incidents 
@@ -431,24 +539,40 @@ router.patch('/:id', validateIncident, async (req, res) => {
            reporter_contact = COALESCE($12, reporter_contact),
            reporter_email = COALESCE($13, reporter_email),
            affected_people = COALESCE($14, affected_people),
-           estimated_damage = COALESCE($15, estimated_damage)
-       WHERE id = $16
+           estimated_damage = COALESCE($15, estimated_damage),
+           photo_url = $16
+       WHERE id = $17
        RETURNING *`,
-      [title, description, category, severity, status, latitude, longitude, location_name, reported_by, reporter_type, reporter_organization, reporter_contact, reporter_email, affected_people, estimated_damage, id]
+      [
+        title, description, category, severity, status, latitude, longitude, location_name,
+        reported_by, reporter_type, reporter_organization, reporter_contact, reporter_email,
+        affected_people, estimated_damage, nextPhotoUrl, id,
+      ]
     );
 
     if (result.rows.length === 0) {
+      removeUploadedFile(req.file?.path);
       return res.status(404).json({ error: 'Incident not found' });
     }
 
+    if (existingPhotoUrl && existingPhotoUrl !== nextPhotoUrl) {
+      removeLocalPhotoByUrl(existingPhotoUrl);
+    }
+
     // Log activity
+    const photoActivity = req.file
+      ? '; photo updated'
+      : shouldRemovePhoto && existingPhotoUrl
+        ? '; photo removed'
+        : '';
     await pool.query(
       'INSERT INTO activity_log (incident_id, action, details) VALUES ($1, $2, $3)',
-      [id, 'UPDATED', `Status changed to ${status || 'unchanged'}`]
+      [id, 'UPDATED', `Status changed to ${status || 'unchanged'}${photoActivity}`]
     );
 
     res.json(result.rows[0]);
   } catch (err) {
+    removeUploadedFile(req.file?.path);
     res.status(500).json({ error: err.message });
   }
 });

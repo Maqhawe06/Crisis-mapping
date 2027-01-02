@@ -288,4 +288,160 @@ describe('ReportIncident HTTP error handling and offline queue controls', () => 
     expect(JSON.parse(localStorage.getItem(QUEUE_KEY))).toEqual([]);
     expect(container.querySelector('.offline-queue-banner')).toBeNull();
   });
+
+  test('validates photo file type and size inline, renders thumbnail preview, and revokes object URL on remove', async () => {
+    const originalCreateObjectURL = URL.createObjectURL;
+    const originalRevokeObjectURL = URL.revokeObjectURL;
+    URL.createObjectURL = jest.fn(() => 'blob:http://localhost/report-preview');
+    URL.revokeObjectURL = jest.fn();
+
+    try {
+      await renderReportIncident();
+
+      const fileInput = container.querySelector('#incident-photo-input');
+
+      // Invalid MIME type
+      const badFile = new File(['not-an-image'], 'notes.txt', { type: 'text/plain' });
+      Object.defineProperty(fileInput, 'files', { value: [badFile], configurable: true });
+      await act(async () => {
+        fileInput.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      expect(container.querySelector('.photo-error-text').textContent).toContain('JPEG, PNG, or WebP');
+      expect(container.querySelector('[data-testid="report-photo-preview"]')).toBeNull();
+
+      // Valid JPEG
+      const validPhoto = new File(['jpeg-bytes'], 'culvert_flood.jpg', { type: 'image/jpeg' });
+      Object.defineProperty(fileInput, 'files', { value: [validPhoto], configurable: true });
+      await act(async () => {
+        fileInput.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+
+      const preview = container.querySelector('[data-testid="report-photo-preview"]');
+      expect(preview).not.toBeNull();
+      expect(preview.textContent).toContain('culvert_flood.jpg');
+      expect(preview.textContent).toContain('JPEG');
+      expect(preview.querySelector('img').getAttribute('src')).toBe('blob:http://localhost/report-preview');
+      expect(container.querySelector('.photo-error-text')).toBeNull();
+
+      // Remove clears preview and revokes object URL
+      const removeBtn = container.querySelector('.btn-photo-remove');
+      await act(async () => {
+        removeBtn.click();
+      });
+
+      expect(container.querySelector('[data-testid="report-photo-preview"]')).toBeNull();
+      expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:http://localhost/report-preview');
+    } finally {
+      URL.createObjectURL = originalCreateObjectURL;
+      URL.revokeObjectURL = originalRevokeObjectURL;
+    }
+  });
+
+  test('offline submission with IndexedDB persists photo badge in banner and restores preview on Load to Edit', async () => {
+    const storeData = new Map();
+    const makeRequest = (executor) => {
+      const req = {};
+      Promise.resolve().then(() => executor(req));
+      return req;
+    };
+    const mockIdb = {
+      open: jest.fn(() => {
+        const db = {
+          objectStoreNames: { contains: () => true },
+          createObjectStore: jest.fn(),
+          close: jest.fn(),
+          transaction: () => {
+            const tx = {
+              oncomplete: null,
+              onerror: null,
+              onabort: null,
+              objectStore: () => ({
+                put: (record) =>
+                  makeRequest((req) => {
+                    storeData.set(record.localId, record);
+                    if (req.onsuccess) req.onsuccess();
+                    if (tx.oncomplete) tx.oncomplete();
+                  }),
+                get: (key) =>
+                  makeRequest((req) => {
+                    req.result = storeData.get(key) || undefined;
+                    if (req.onsuccess) req.onsuccess();
+                    if (tx.oncomplete) tx.oncomplete();
+                  }),
+                delete: (key) =>
+                  makeRequest((req) => {
+                    storeData.delete(key);
+                    if (req.onsuccess) req.onsuccess();
+                    if (tx.oncomplete) tx.oncomplete();
+                  }),
+              }),
+            };
+            return tx;
+          },
+        };
+        return makeRequest((req) => {
+          req.result = db;
+          if (req.onupgradeneeded) req.onupgradeneeded();
+          if (req.onsuccess) req.onsuccess();
+        });
+      }),
+    };
+
+    const originalIdb = window.indexedDB;
+    const originalCreateObjectURL = URL.createObjectURL;
+    const originalRevokeObjectURL = URL.revokeObjectURL;
+    Object.defineProperty(window, 'indexedDB', { value: mockIdb, configurable: true });
+    URL.createObjectURL = jest.fn(() => 'blob:http://localhost/restored-photo');
+    URL.revokeObjectURL = jest.fn();
+
+    try {
+      await renderReportIncident();
+      await fillRequiredFields();
+
+      // Enable Simulate Offline
+      const simCheckbox = container.querySelector('.offline-sim-toggle input[type="checkbox"]');
+      await act(async () => {
+        simCheckbox.click();
+      });
+
+      // Attach valid photo
+      const fileInput = container.querySelector('#incident-photo-input');
+      const photo = new File(['photo-bytes-1234'], 'tsholotsho_bridge.png', { type: 'image/png' });
+      Object.defineProperty(fileInput, 'files', { value: [photo], configurable: true });
+      await act(async () => {
+        fileInput.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+
+      // Submit offline
+      const form = container.querySelector('form.report-form');
+      await act(async () => {
+        form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      });
+
+      // Banner displays photo saved badge and no warning in submit alert
+      const badge = container.querySelector('.queue-photo-badge');
+      expect(badge).not.toBeNull();
+      expect(badge.textContent).toContain('Photo saved offline');
+      expect(container.querySelector('.submit-alert-photo-warning')).toBeNull();
+
+      // Remove current form photo, then click Load to Edit and verify photo preview is restored
+      await act(async () => {
+        container.querySelector('.btn-photo-remove').click();
+      });
+      expect(container.querySelector('[data-testid="report-photo-preview"]')).toBeNull();
+
+      const loadEditBtn = container.querySelector('.btn-queue-edit');
+      await act(async () => {
+        loadEditBtn.click();
+      });
+
+      const restoredPreview = container.querySelector('[data-testid="report-photo-preview"]');
+      expect(restoredPreview).not.toBeNull();
+      expect(restoredPreview.textContent).toContain('tsholotsho_bridge.png');
+    } finally {
+      Object.defineProperty(window, 'indexedDB', { value: originalIdb, configurable: true });
+      URL.createObjectURL = originalCreateObjectURL;
+      URL.revokeObjectURL = originalRevokeObjectURL;
+    }
+  });
 });

@@ -1,17 +1,35 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import './ReportIncident.css';
-import { FiMapPin, FiUser, FiPhone, FiMail, FiMessageSquare, FiWifiOff, FiWifi, FiRefreshCw, FiUsers } from 'react-icons/fi';
+import {
+  FiMapPin,
+  FiUser,
+  FiPhone,
+  FiMail,
+  FiMessageSquare,
+  FiWifiOff,
+  FiWifi,
+  FiRefreshCw,
+  FiUsers,
+  FiCamera,
+} from 'react-icons/fi';
 import Map from './Map';
 import { reverseGeocode, formatAddress } from '../utils/geocoding';
 import {
   getOfflineQueue,
-  enqueueOfflineReport,
+  enqueueOfflineReportWithPhoto,
+  restoreOfflinePhotoFile,
   removeOfflineReport,
   syncOfflineQueue,
   parseApiErrorResponse,
   isClientErrorStatus,
 } from '../utils/offlineQueue';
+import {
+  ALLOWED_PHOTO_ACCEPT,
+  validatePhotoFile,
+  formatFileSize,
+  formatPhotoType,
+} from '../utils/photoValidation';
 import { trackOutcome } from '../utils/analytics';
 
 const INITIAL_FORM_DATA = {
@@ -47,6 +65,10 @@ function ReportIncident({ onIncidentCreated }) {
   const [formData, setFormData] = useState(INITIAL_FORM_DATA);
   const [loading, setLoading] = useState(false);
   const [photoFile, setPhotoFile] = useState(null);
+  const [photoPreviewUrl, setPhotoPreviewUrl] = useState(null);
+  const [photoError, setPhotoError] = useState(null);
+  const fileInputRef = useRef(null);
+  const loadRequestIdRef = useRef(0);
   const [showMap, setShowMap] = useState(false);
   const [submitAlert, setSubmitAlert] = useState(null);
   const [editingQueueId, setEditingQueueId] = useState(null);
@@ -90,6 +112,20 @@ function ReportIncident({ onIncidentCreated }) {
     };
   }, [onIncidentCreated]);
 
+  useEffect(() => {
+    if (!photoFile || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
+      setPhotoPreviewUrl(null);
+      return undefined;
+    }
+    const objectUrl = URL.createObjectURL(photoFile);
+    setPhotoPreviewUrl(objectUrl);
+    return () => {
+      if (typeof URL.revokeObjectURL === 'function') {
+        URL.revokeObjectURL(objectUrl);
+      }
+    };
+  }, [photoFile]);
+
   const handleChange = (e) => {
     const { name, value, type } = e.target;
     setFormData({
@@ -99,7 +135,34 @@ function ReportIncident({ onIncidentCreated }) {
   };
 
   const handleFileChange = (e) => {
-    setPhotoFile(e.target.files[0]);
+    const selected = e.target.files && e.target.files[0];
+    if (!selected) return;
+
+    const validation = validatePhotoFile(selected);
+    if (!validation.valid) {
+      setPhotoError(validation.error);
+      if (e.target) {
+        e.target.value = '';
+      }
+      return;
+    }
+
+    setPhotoError(null);
+    setPhotoFile(selected);
+  };
+
+  const handleRemovePhoto = () => {
+    setPhotoFile(null);
+    setPhotoError(null);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+  };
+
+  const handleReplacePhotoClick = () => {
+    if (fileInputRef.current) {
+      fileInputRef.current.click();
+    }
   };
 
   const handleParseWhatsApp = async () => {
@@ -165,7 +228,8 @@ function ReportIncident({ onIncidentCreated }) {
     }
   };
 
-  const handleLoadQueuedReport = (item) => {
+  const handleLoadQueuedReport = async (item) => {
+    const requestId = ++loadRequestIdRef.current;
     const restored = { ...INITIAL_FORM_DATA };
     Object.keys(INITIAL_FORM_DATA).forEach((key) => {
       if (item[key] !== undefined && item[key] !== null) {
@@ -175,6 +239,18 @@ function ReportIncident({ onIncidentCreated }) {
     setFormData(restored);
     setEditingQueueId(item._local_id || null);
     setSubmitAlert(null);
+    setPhotoError(null);
+
+    if (item._photo_saved && item._local_id) {
+      const restoredPhoto = await restoreOfflinePhotoFile(item._local_id);
+      if (loadRequestIdRef.current !== requestId) return;
+      setPhotoFile(restoredPhoto);
+    } else {
+      setPhotoFile(null);
+    }
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
   };
 
   const handleRemoveQueuedReport = (localId) => {
@@ -226,19 +302,18 @@ function ReportIncident({ onIncidentCreated }) {
 
   const effectivelyOffline = !isOnline || simulateOffline;
 
-  const saveCurrentReportOffline = (headline) => {
+  const saveCurrentReportOffline = async (headline) => {
     if (editingQueueId) {
       removeOfflineReport(editingQueueId);
       setEditingQueueId(null);
     }
-    const hadPhoto = Boolean(photoFile);
-    enqueueOfflineReport(formData, { hadPhoto });
+    const { photoWarning } = await enqueueOfflineReportWithPhoto(formData, photoFile);
     setQueuedReports(getOfflineQueue());
     trackOutcome('offline_queued', { durationMs: Date.now() - startedAt, metadata: { category: formData.category } });
     setSubmitAlert({
       type: 'queued',
       title: headline,
-      photoWarning: hadPhoto,
+      photoWarning,
     });
   };
 
@@ -247,7 +322,7 @@ function ReportIncident({ onIncidentCreated }) {
     setSubmitAlert(null);
 
     if (effectivelyOffline) {
-      saveCurrentReportOffline('Saved to Offline Queue! It will auto-sync as soon as connectivity is restored.');
+      await saveCurrentReportOffline('Saved to Offline Queue! It will auto-sync as soon as connectivity is restored.');
       setLoading(false);
       return;
     }
@@ -300,7 +375,7 @@ function ReportIncident({ onIncidentCreated }) {
       }
     } catch (error) {
       console.error('Network error — queuing offline:', error);
-      saveCurrentReportOffline('Network unreachable — report safely queued offline and will sync automatically.');
+      await saveCurrentReportOffline('Network unreachable — report safely queued offline and will sync automatically.');
     } finally {
       setLoading(false);
     }
@@ -367,15 +442,25 @@ function ReportIncident({ onIncidentCreated }) {
                     <span className="offline-queue-item-title">
                       {item.title || 'Untitled Incident'}
                     </span>
-                    {hasError ? (
-                      <span className="queue-error-tag">{statusLabel}</span>
-                    ) : (
-                      <span className="queue-waiting-text">
-                        {item._had_photo
-                          ? 'Saved offline without photo · Waiting to sync'
-                          : 'Waiting to sync'}
-                      </span>
-                    )}
+                    <div className="offline-queue-item-meta">
+                      {item._photo_saved && (
+                        <span className="queue-photo-badge">
+                          <FiCamera aria-hidden="true" />
+                          Photo saved offline ({formatFileSize(item._photo_size)})
+                        </span>
+                      )}
+                      {hasError ? (
+                        <span className="queue-error-tag">{statusLabel}</span>
+                      ) : (
+                        <span className="queue-waiting-text">
+                          {item._photo_saved
+                            ? '· Waiting to sync'
+                            : item._had_photo
+                              ? 'Saved offline without photo · Waiting to sync'
+                              : 'Waiting to sync'}
+                        </span>
+                      )}
+                    </div>
                   </div>
                   <div className="offline-queue-item-actions">
                     <button
@@ -697,9 +782,61 @@ function ReportIncident({ onIncidentCreated }) {
           </div>
         </div>
 
-        <div className="form-group">
-          <label>Photo (Optional)</label>
-          <input type="file" onChange={handleFileChange} accept="image/*" />
+        <div className="form-group photo-upload-group">
+          <label htmlFor="incident-photo-input">Photo (Optional)</label>
+          <input
+            ref={fileInputRef}
+            id="incident-photo-input"
+            type="file"
+            onChange={handleFileChange}
+            accept={ALLOWED_PHOTO_ACCEPT}
+            className={photoFile ? 'photo-file-input-hidden' : 'photo-file-input'}
+          />
+          {photoFile && (
+            <div className="photo-preview-card" data-testid="report-photo-preview">
+              <div className="photo-preview-main">
+                {photoPreviewUrl ? (
+                  <img
+                    src={photoPreviewUrl}
+                    alt={`Selected incident preview: ${photoFile.name}`}
+                    className="photo-preview-thumb"
+                  />
+                ) : (
+                  <div className="photo-preview-thumb photo-preview-placeholder" aria-hidden="true">
+                    <FiCamera />
+                  </div>
+                )}
+                <div className="photo-preview-meta">
+                  <p className="photo-preview-name">{photoFile.name}</p>
+                  <p className="photo-preview-details">
+                    {formatPhotoType(photoFile.type)} · {formatFileSize(photoFile.size)} · Saved locally if offline
+                  </p>
+                </div>
+              </div>
+              <div className="photo-preview-actions">
+                <button
+                  type="button"
+                  className="btn-photo-replace"
+                  onClick={handleReplacePhotoClick}
+                >
+                  Replace Photo
+                </button>
+                <button
+                  type="button"
+                  className="btn-photo-remove"
+                  onClick={handleRemovePhoto}
+                >
+                  Remove
+                </button>
+              </div>
+            </div>
+          )}
+          <p className="photo-helper-text">Accepted: JPEG, PNG, WebP up to 5 MB</p>
+          {photoError && (
+            <p className="photo-error-text" role="alert">
+              {photoError}
+            </p>
+          )}
         </div>
 
         {submitAlert && (
@@ -720,7 +857,7 @@ function ReportIncident({ onIncidentCreated }) {
             )}
             {submitAlert.photoWarning && (
               <p className="submit-alert-note submit-alert-photo-warning">
-                Photo not saved offline: Offline storage saves text fields only. Please re-attach your photo when you are back online.
+                {submitAlert.photoWarning}
               </p>
             )}
             {submitAlert.type === 'server' && (
