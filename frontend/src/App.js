@@ -61,14 +61,14 @@ function App() {
           <LanguagePortal onIncidentCreated={fetchIncidents} />
           <main className="main-content">
             <Routes>
-              <Route path="/" element={<Dashboard incidents={incidents} />} />
-              <Route path="/map" element={<Map incidents={incidents} />} />
+              <Route path="/" element={<Dashboard incidents={incidents} role={role} />} />
+              <Route path="/map" element={<Map incidents={incidents} role={role} />} />
               <Route
                 path="/coordination"
                 element={<CoordinationHub incidents={incidents} role={role} onRefresh={fetchIncidents} />}
               />
               <Route path="/demographics" element={<DemographicsForecast />} />
-              <Route path="/incidents" element={<IncidentsList incidents={incidents} onRefresh={fetchIncidents} />} />
+              <Route path="/incidents" element={<IncidentsList incidents={incidents} role={role} onRefresh={fetchIncidents} />} />
               <Route path="/incidents/:id" element={<IncidentDetail role={role} />} />
               <Route path="/report" element={<ReportIncident onIncidentCreated={fetchIncidents} />} />
               <Route path="/admin/contacts" element={<ContactsAdmin />} />

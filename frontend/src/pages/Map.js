@@ -1,5 +1,5 @@
-import React, { useEffect, useState, useMemo } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { MapContainer, TileLayer, Marker, Popup, Circle, useMapEvents, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import './Map.css';
@@ -120,57 +120,140 @@ function FitBoundsHelper({ trigger, incidents }) {
   return null;
 }
 
-function Map({ incidents: initialIncidents, onLocationSelect, showLocationSelector = false }) {
+const ACTIVE_STATUSES = ['reported', 'verified', 'responding'];
+
+function Map({ incidents: initialIncidents, role = 'eoc', onLocationSelect, showLocationSelector = false }) {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [currentCoords, setCurrentCoords] = useState(null);
   const [incidents, setIncidents] = useState(initialIncidents || []);
   const [lastUpdate, setLastUpdate] = useState(new Date());
   const [showHeatmap, setShowHeatmap] = useState(false);
   const [showImpactZones, setShowImpactZones] = useState(true);
   const [basemap, setBasemap] = useState('dark');
-  const [severityFilter, setSeverityFilter] = useState('all');
-  const [categoryFilter, setCategoryFilter] = useState('all');
-  const [timeFilter, setTimeFilter] = useState('');
   const [fitTrigger, setFitTrigger] = useState(0);
+  const requestIdRef = useRef(0);
+  const hasAutoFittedRef = useRef(false);
+
+  const severityFilter = showLocationSelector ? 'all' : (searchParams.get('severity') || 'all');
+  const categoryFilter = showLocationSelector ? 'all' : (searchParams.get('category') || 'all');
+  const statusFilter = showLocationSelector ? 'all' : (searchParams.get('status') || 'all');
+  const regionFilter = showLocationSelector ? '' : (searchParams.get('region') || '');
+  const timeFilter = showLocationSelector ? '' : (searchParams.get('start_date') || '');
+  const endDateFilter = showLocationSelector ? '' : (searchParams.get('end_date') || '');
+
+  const hasActiveFilters = Boolean(
+    severityFilter !== 'all' ||
+    categoryFilter !== 'all' ||
+    statusFilter !== 'all' ||
+    regionFilter ||
+    timeFilter ||
+    endDateFilter
+  );
+
+  const updateMapFilter = useCallback(
+    (key, value) => {
+      if (showLocationSelector) return;
+      const next = new URLSearchParams(searchParams);
+      if (!value || value === 'all') {
+        next.delete(key);
+      } else {
+        next.set(key, value);
+      }
+      setSearchParams(next);
+    },
+    [showLocationSelector, searchParams, setSearchParams]
+  );
+
+  const clearMapFilters = useCallback(() => {
+    if (showLocationSelector) return;
+    setSearchParams({});
+  }, [showLocationSelector, setSearchParams]);
 
   useEffect(() => {
-    if (initialIncidents && initialIncidents.length > 0) {
-      setIncidents(initialIncidents);
+    if (showLocationSelector) {
+      if (initialIncidents && initialIncidents.length > 0) {
+        setIncidents(initialIncidents);
+      }
+      return undefined;
     }
-  }, [initialIncidents]);
 
-  useEffect(() => {
+    let isMounted = true;
+
     const fetchIncidents = async () => {
+      const requestId = ++requestIdRef.current;
       try {
-        const response = await fetch('/api/incidents?limit=1000');
+        const params = new URLSearchParams();
+        params.set('limit', '1000');
+        if (role) params.set('role', role);
+        if (categoryFilter !== 'all') params.set('category', categoryFilter);
+        if (severityFilter !== 'all') params.set('severity', severityFilter);
+        if (statusFilter !== 'all') params.set('status', statusFilter);
+        if (regionFilter) params.set('region', regionFilter);
+        if (timeFilter) params.set('start_date', timeFilter);
+        if (endDateFilter) params.set('end_date', endDateFilter);
+
+        const response = await fetch(`/api/incidents?${params.toString()}`, {
+          headers: { 'x-role': role },
+        });
+        if (!response.ok) {
+          throw new Error(`Failed to fetch map incidents (HTTP ${response.status})`);
+        }
         const data = await response.json();
-        if (Array.isArray(data)) {
+        if (isMounted && requestId === requestIdRef.current && Array.isArray(data)) {
           setIncidents(data);
           setLastUpdate(new Date());
+          if (hasActiveFilters && data.length > 0 && !hasAutoFittedRef.current) {
+            hasAutoFittedRef.current = true;
+            setFitTrigger((t) => t + 1);
+          }
         }
       } catch (error) {
         console.error('Error fetching incidents:', error);
       }
     };
 
-    if (!initialIncidents || initialIncidents.length === 0) {
-      fetchIncidents();
-    }
-
+    fetchIncidents();
     const interval = setInterval(fetchIncidents, 30000);
-    return () => clearInterval(interval);
-  }, [initialIncidents]);
+    return () => {
+      isMounted = false;
+      clearInterval(interval);
+    };
+  }, [
+    showLocationSelector,
+    initialIncidents,
+    role,
+    categoryFilter,
+    severityFilter,
+    statusFilter,
+    regionFilter,
+    timeFilter,
+    endDateFilter,
+    hasActiveFilters,
+  ]);
 
   const filteredIncidents = useMemo(() => {
     return incidents.filter((incident) => {
       if (severityFilter !== 'all' && incident.severity !== severityFilter) return false;
       if (categoryFilter !== 'all' && incident.category !== categoryFilter) return false;
+      if (statusFilter !== 'all') {
+        if (statusFilter === 'active') {
+          if (!ACTIVE_STATUSES.includes(incident.status)) return false;
+        } else if (incident.status !== statusFilter) {
+          return false;
+        }
+      }
+      if (regionFilter && incident.location_name !== regionFilter) return false;
       if (timeFilter) {
-        const filterDate = new Date(timeFilter);
-        if (new Date(incident.created_at) < filterDate) return false;
+        const incidentDay = String(incident.created_at || '').slice(0, 10);
+        if (incidentDay && incidentDay < timeFilter) return false;
+      }
+      if (endDateFilter) {
+        const incidentDay = String(incident.created_at || '').slice(0, 10);
+        if (incidentDay && incidentDay > endDateFilter) return false;
       }
       return true;
     });
-  }, [incidents, severityFilter, categoryFilter, timeFilter]);
+  }, [incidents, severityFilter, categoryFilter, statusFilter, regionFilter, timeFilter, endDateFilter]);
 
   const severityCounts = useMemo(() => {
     const counts = { all: incidents.length, critical: 0, high: 0, medium: 0, low: 0 };
@@ -261,7 +344,7 @@ function Map({ incidents: initialIncidents, onLocationSelect, showLocationSelect
               <button
                 key={sev}
                 type="button"
-                onClick={() => setSeverityFilter(sev)}
+                onClick={() => updateMapFilter('severity', sev)}
                 className={`sev-pill sev-${sev} ${severityFilter === sev ? 'selected' : ''}`}
               >
                 <span className="sev-dot" />
@@ -273,7 +356,7 @@ function Map({ incidents: initialIncidents, onLocationSelect, showLocationSelect
           <div className="map-filter-right">
             <select
               value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
+              onChange={(e) => updateMapFilter('category', e.target.value)}
               className="map-select"
               aria-label="Filter by category"
             >
@@ -288,26 +371,78 @@ function Map({ incidents: initialIncidents, onLocationSelect, showLocationSelect
               <option value="other">Other</option>
             </select>
 
+            <select
+              value={statusFilter}
+              onChange={(e) => updateMapFilter('status', e.target.value)}
+              className="map-select"
+              aria-label="Filter by status"
+            >
+              <option value="all">All Statuses</option>
+              <option value="active">Active (Open)</option>
+              <option value="reported">Reported</option>
+              <option value="verified">Verified</option>
+              <option value="responding">Responding</option>
+              <option value="resolved">Resolved</option>
+            </select>
+
             <div className="time-filter">
               <label htmlFor="time-slider">From:</label>
               <input
                 id="time-slider"
                 type="date"
                 value={timeFilter}
-                onChange={(e) => setTimeFilter(e.target.value)}
+                onChange={(e) => updateMapFilter('start_date', e.target.value)}
                 className="time-input"
               />
               {timeFilter && (
                 <button
                   type="button"
-                  onClick={() => setTimeFilter('')}
+                  onClick={() => updateMapFilter('start_date', '')}
                   className="clear-filter"
-                  title="Clear time filter"
+                  title="Clear start date filter"
                 >
                   ✕
                 </button>
               )}
             </div>
+
+            {regionFilter && (
+              <span className="map-active-chip">
+                Region: {regionFilter}
+                <button
+                  type="button"
+                  onClick={() => updateMapFilter('region', '')}
+                  className="clear-filter"
+                  aria-label="Clear region filter"
+                >
+                  ✕
+                </button>
+              </span>
+            )}
+
+            {endDateFilter && (
+              <span className="map-active-chip">
+                To: {endDateFilter}
+                <button
+                  type="button"
+                  onClick={() => updateMapFilter('end_date', '')}
+                  className="clear-filter"
+                  aria-label="Clear end date filter"
+                >
+                  ✕
+                </button>
+              </span>
+            )}
+
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={clearMapFilters}
+                className="map-clear-all-btn"
+              >
+                Clear Filters
+              </button>
+            )}
           </div>
         </div>
       )}
