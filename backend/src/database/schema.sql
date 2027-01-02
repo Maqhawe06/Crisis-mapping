@@ -39,10 +39,22 @@ CREATE TABLE IF NOT EXISTS incidents (
   photo_url TEXT,
   responders_count INTEGER DEFAULT 0,
   affected_people INTEGER DEFAULT 0,
+  affected_women INTEGER DEFAULT 0,
+  affected_children INTEGER DEFAULT 0,
+  affected_elderly INTEGER DEFAULT 0,
+  affected_disabilities INTEGER DEFAULT 0,
   estimated_damage VARCHAR(255),
+  source_channel VARCHAR(50) DEFAULT 'web',
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+
+-- Ensure SADD and source_channel columns exist on pre-existing PostgreSQL databases
+ALTER TABLE incidents ADD COLUMN IF NOT EXISTS affected_women INTEGER DEFAULT 0;
+ALTER TABLE incidents ADD COLUMN IF NOT EXISTS affected_children INTEGER DEFAULT 0;
+ALTER TABLE incidents ADD COLUMN IF NOT EXISTS affected_elderly INTEGER DEFAULT 0;
+ALTER TABLE incidents ADD COLUMN IF NOT EXISTS affected_disabilities INTEGER DEFAULT 0;
+ALTER TABLE incidents ADD COLUMN IF NOT EXISTS source_channel VARCHAR(50) DEFAULT 'web';
 
 -- Create responses table (for CRUD operations)
 CREATE TABLE IF NOT EXISTS responses (
