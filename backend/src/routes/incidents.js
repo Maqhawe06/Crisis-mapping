@@ -8,6 +8,8 @@ const path = require('path');
 const ExcelJS = require('exceljs');
 const PDFDocument = require('pdfkit');
 const { parseFieldMessage } = require('../utils/openrouterParser');
+const { buildIncidentFilterQuery } = require('../utils/incidentFilters');
+const { isPublicView, redactForPublic } = require('../utils/privacy');
 
 // Setup multer for file uploads
 const upload = multer({ dest: path.join(__dirname, '../../uploads/') });
@@ -26,28 +28,7 @@ const validateIncident = [
   body('reporter_email').optional({ checkFalsy: true }).isEmail(),
 ];
 
-// "Do No Harm" privacy redaction for public/unauthenticated views
-function isPublicView(req) {
-  const role = (req.headers['x-role'] || req.query.role || 'eoc').toLowerCase();
-  return role === 'public';
-}
-
-function redactForPublic(incident) {
-  const sensitive = ['conflict', 'displacement', 'disease'].includes(incident.category);
-  const lat = Number(incident.latitude);
-  const lng = Number(incident.longitude);
-  return {
-    ...incident,
-    reported_by: incident.reporter_type === 'emergency' || incident.reporter_type === 'government'
-      ? (incident.reporter_organization || 'Official Agency')
-      : 'Redacted (Do No Harm)',
-    reporter_contact: null,
-    reporter_email: null,
-    latitude: sensitive && Number.isFinite(lat) ? Number((Math.round(lat * 200) / 200).toFixed(4)) : lat,
-    longitude: sensitive && Number.isFinite(lng) ? Number((Math.round(lng * 200) / 200).toFixed(4)) : lng,
-    privacy_redacted: true,
-  };
-}
+// "Do No Harm" privacy redaction helpers imported from ../utils/privacy
 
 // POST WhatsApp / SMS free-text message parser (OpenRouter AI + Offline Multilingual Fallback)
 router.post('/parse-message', async (req, res) => {
@@ -143,7 +124,15 @@ router.get('/coordination/3w', async (req, res) => {
 // GET HXL-Tagged Humanitarian CSV Export (UN OCHA / HDX compatible)
 router.get('/export/hxl', async (req, res) => {
   try {
-    const result = await pool.query('SELECT * FROM incidents ORDER BY created_at DESC');
+    const filter = buildIncidentFilterQuery(req.query);
+    if (filter.error) {
+      return res.status(400).json({ error: filter.error });
+    }
+
+    const result = await pool.query(
+      `SELECT * FROM incidents ${filter.whereClause} ORDER BY created_at DESC`,
+      filter.params
+    );
     const publicMode = isPublicView(req);
     const rows = publicMode ? result.rows.map(redactForPublic) : result.rows;
 
@@ -301,25 +290,21 @@ router.get('/export/sitrep', async (req, res) => {
 // GET all incidents with filters
 router.get('/', async (req, res) => {
   try {
-    const { category, severity, status, limit = 50, offset = 0 } = req.query;
-    let query = 'SELECT * FROM incidents WHERE 1=1';
-    const params = [];
-
-    if (category) {
-      query += ' AND category = $' + (params.length + 1);
-      params.push(category);
-    }
-    if (severity) {
-      query += ' AND severity = $' + (params.length + 1);
-      params.push(severity);
-    }
-    if (status) {
-      query += ' AND status = $' + (params.length + 1);
-      params.push(status);
+    const filter = buildIncidentFilterQuery(req.query);
+    if (filter.error) {
+      return res.status(400).json({ error: filter.error });
     }
 
-    query += ' ORDER BY created_at DESC LIMIT $' + (params.length + 1) + ' OFFSET $' + (params.length + 2);
-    params.push(limit, offset);
+    const rawLimit = req.query.limit !== undefined ? Number(req.query.limit) : 50;
+    const rawOffset = req.query.offset !== undefined ? Number(req.query.offset) : 0;
+    const limit = Number.isInteger(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, 1000) : 50;
+    const offset = Number.isInteger(rawOffset) && rawOffset >= 0 ? rawOffset : 0;
+
+    const params = [...filter.params, limit, offset];
+    const limitPlaceholder = `$${params.length - 1}`;
+    const offsetPlaceholder = `$${params.length}`;
+
+    const query = `SELECT * FROM incidents ${filter.whereClause} ORDER BY created_at DESC LIMIT ${limitPlaceholder} OFFSET ${offsetPlaceholder}`;
 
     const result = await pool.query(query, params);
     const rows = isPublicView(req) ? result.rows.map(redactForPublic) : result.rows;

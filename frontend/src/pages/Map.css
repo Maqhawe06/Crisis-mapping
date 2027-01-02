@@ -179,6 +179,34 @@
   color: #333;
 }
 
+.map-active-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: #eef6ff;
+  border: 1px solid #bfdbfe;
+  color: #1e3a5f;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.map-clear-all-btn {
+  padding: 6px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.map-clear-all-btn:hover {
+  background: #e2e8f0;
+}
+
 .map-status {
   display: flex;
   gap: 12px;
