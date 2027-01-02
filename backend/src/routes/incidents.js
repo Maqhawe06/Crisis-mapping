@@ -24,12 +24,110 @@ const validateIncident = [
   body('reporter_type').optional().isIn(['individual', 'organization', 'emergency', 'government', 'media', 'other']),
   body('reporter_contact').optional({ checkFalsy: true }).isLength({ max: 20 }),
   body('reporter_email').optional({ checkFalsy: true }).isEmail(),
+  body('status').optional().isIn(['reported', 'verified', 'responding', 'resolved']),
+  body('affected_people').optional({ nullable: true }).isInt({ min: 0 }).withMessage('affected_people must be a non-negative integer').toInt(),
+  body('affected_women').optional({ nullable: true }).isInt({ min: 0 }).withMessage('affected_women must be a non-negative integer').toInt(),
+  body('affected_children').optional({ nullable: true }).isInt({ min: 0 }).withMessage('affected_children must be a non-negative integer').toInt(),
+  body('affected_elderly').optional({ nullable: true }).isInt({ min: 0 }).withMessage('affected_elderly must be a non-negative integer').toInt(),
+  body('affected_disabilities').optional({ nullable: true }).isInt({ min: 0 }).withMessage('affected_disabilities must be a non-negative integer').toInt(),
+];
+
+const TRACKED_UPDATE_FIELDS = [
+  { key: 'title', label: 'Title', type: 'text' },
+  { key: 'description', label: 'Description', type: 'longtext' },
+  { key: 'category', label: 'Category', type: 'text' },
+  { key: 'severity', label: 'Severity', type: 'text' },
+  { key: 'status', label: 'Status', type: 'text' },
+  { key: 'location_name', label: 'Location Name', type: 'text' },
+  { key: 'latitude', label: 'Latitude', type: 'number' },
+  { key: 'longitude', label: 'Longitude', type: 'number' },
+  { key: 'affected_people', label: 'Affected People', type: 'int' },
+  { key: 'affected_women', label: 'Women', type: 'int' },
+  { key: 'affected_children', label: 'Children', type: 'int' },
+  { key: 'affected_elderly', label: 'Elderly', type: 'int' },
+  { key: 'affected_disabilities', label: 'Persons with Disabilities', type: 'int' },
+  { key: 'estimated_damage', label: 'Estimated Damage', type: 'text' },
+  { key: 'reported_by', label: 'Reported By', type: 'sensitive' },
+  { key: 'reporter_type', label: 'Reporter Type', type: 'text' },
+  { key: 'reporter_organization', label: 'Reporter Organization', type: 'text' },
+  { key: 'reporter_contact', label: 'Reporter Contact', type: 'pii' },
+  { key: 'reporter_email', label: 'Reporter Email', type: 'pii' },
 ];
 
 // "Do No Harm" privacy redaction for public/unauthenticated views
 function isPublicView(req) {
   const role = (req.headers['x-role'] || req.query.role || 'eoc').toLowerCase();
   return role === 'public';
+}
+
+function requireEocRole(req, res, next) {
+  if (isPublicView(req)) {
+    return res.status(403).json({
+      error: 'Forbidden: Public role is read-only. EOC role is required for this operation.',
+    });
+  }
+  return next();
+}
+
+function normalizeFieldValue(val, type) {
+  if (val === undefined || val === null) {
+    if (type === 'int') return 0;
+    return '';
+  }
+  if (type === 'int') {
+    const parsed = parseInt(val, 10);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+  if (type === 'number') {
+    const parsed = Number(val);
+    return Number.isFinite(parsed) ? Number(parsed.toFixed(5)) : '';
+  }
+  return String(val).trim();
+}
+
+function formatDiffSummary(existingRow, updatedRow, incomingBody) {
+  const changes = [];
+  for (const field of TRACKED_UPDATE_FIELDS) {
+    if (incomingBody[field.key] === undefined) continue;
+    const prevVal = normalizeFieldValue(existingRow[field.key], field.type);
+    const nextVal = normalizeFieldValue(updatedRow[field.key], field.type);
+    if (prevVal === nextVal) continue;
+
+    if (field.type === 'pii') {
+      changes.push(`${field.label} (updated)`);
+    } else if (field.type === 'longtext') {
+      changes.push(`${field.label} (updated)`);
+    } else {
+      const fromText = prevVal === '' ? 'none' : prevVal;
+      const toText = nextVal === '' ? 'none' : nextVal;
+      changes.push(`${field.label} (${fromText} -> ${toText})`);
+    }
+  }
+
+  if (changes.length === 0) {
+    return 'Incident details saved (no field changes)';
+  }
+  return `Updated ${changes.join(', ')}`;
+}
+
+function redactActivityForPublic(act) {
+  if (act.action === 'CREATED') {
+    return {
+      ...act,
+      details: 'Incident reported (source redacted — Do No Harm)',
+    };
+  }
+  if (act.action === 'UPDATED' && typeof act.details === 'string') {
+    const sanitized = act.details
+      .replace(/Reported By \([^)]*\)/g, 'Reported By (redacted)')
+      .replace(/Reporter Contact \([^)]*\)/g, 'Reporter Contact (redacted)')
+      .replace(/Reporter Email \([^)]*\)/g, 'Reporter Email (redacted)');
+    return {
+      ...act,
+      details: sanitized,
+    };
+  }
+  return act;
 }
 
 function redactForPublic(incident) {
@@ -335,7 +433,7 @@ router.get('/:id', async (req, res) => {
     const { id } = req.params;
     const incident = await pool.query('SELECT * FROM incidents WHERE id = $1', [id]);
     const responses = await pool.query('SELECT * FROM responses WHERE incident_id = $1', [id]);
-    const activity = await pool.query('SELECT * FROM activity_log WHERE incident_id = $1 ORDER BY created_at DESC', [id]);
+    const activity = await pool.query('SELECT * FROM activity_log WHERE incident_id = $1 ORDER BY created_at DESC, id DESC', [id]);
 
     if (incident.rows.length === 0) {
       return res.status(404).json({ error: 'Incident not found' });
@@ -344,10 +442,7 @@ router.get('/:id', async (req, res) => {
     const publicMode = isPublicView(req);
     const row = publicMode ? redactForPublic(incident.rows[0]) : incident.rows[0];
     const safeActivity = publicMode
-      ? activity.rows.map((act) => ({
-          ...act,
-          details: act.action === 'CREATED' ? 'Incident reported (source redacted — Do No Harm)' : act.details,
-        }))
+      ? activity.rows.map(redactActivityForPublic)
       : activity.rows;
     res.json({
       ...row,
@@ -405,7 +500,7 @@ router.post('/', upload.single('photo'), validateIncident, async (req, res) => {
 });
 
 // PATCH update incident
-router.patch('/:id', validateIncident, async (req, res) => {
+router.patch('/:id', requireEocRole, validateIncident, async (req, res) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) {
     return res.status(400).json({ errors: errors.array() });
@@ -413,7 +508,35 @@ router.patch('/:id', validateIncident, async (req, res) => {
 
   try {
     const { id } = req.params;
-    const { title, description, category, severity, status, latitude, longitude, location_name, reported_by, reporter_type, reporter_organization, reporter_contact, reporter_email, affected_people, estimated_damage } = req.body;
+    const existingRes = await pool.query('SELECT * FROM incidents WHERE id = $1', [id]);
+    if (existingRes.rows.length === 0) {
+      return res.status(404).json({ error: 'Incident not found' });
+    }
+    const existingRow = existingRes.rows[0];
+
+    const {
+      title,
+      description,
+      category,
+      severity,
+      status,
+      latitude,
+      longitude,
+      location_name,
+      reported_by,
+      reporter_type,
+      reporter_organization,
+      reporter_contact,
+      reporter_email,
+      affected_people,
+      affected_women,
+      affected_children,
+      affected_elderly,
+      affected_disabilities,
+      estimated_damage,
+      updated_by,
+      actor,
+    } = req.body;
 
     const result = await pool.query(
       `UPDATE incidents 
@@ -431,30 +554,61 @@ router.patch('/:id', validateIncident, async (req, res) => {
            reporter_contact = COALESCE($12, reporter_contact),
            reporter_email = COALESCE($13, reporter_email),
            affected_people = COALESCE($14, affected_people),
-           estimated_damage = COALESCE($15, estimated_damage)
-       WHERE id = $16
+           affected_women = COALESCE($15, affected_women),
+           affected_children = COALESCE($16, affected_children),
+           affected_elderly = COALESCE($17, affected_elderly),
+           affected_disabilities = COALESCE($18, affected_disabilities),
+           estimated_damage = COALESCE($19, estimated_damage),
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = $20
        RETURNING *`,
-      [title, description, category, severity, status, latitude, longitude, location_name, reported_by, reporter_type, reporter_organization, reporter_contact, reporter_email, affected_people, estimated_damage, id]
+      [
+        title,
+        description,
+        category,
+        severity,
+        status,
+        latitude,
+        longitude,
+        location_name,
+        reported_by,
+        reporter_type,
+        reporter_organization,
+        reporter_contact,
+        reporter_email,
+        affected_people,
+        affected_women,
+        affected_children,
+        affected_elderly,
+        affected_disabilities,
+        estimated_damage,
+        id,
+      ]
     );
 
     if (result.rows.length === 0) {
       return res.status(404).json({ error: 'Incident not found' });
     }
 
-    // Log activity
+    const updatedRow = result.rows[0];
+    const diffSummary = formatDiffSummary(existingRow, updatedRow, req.body);
+    const actorName = String(updated_by || actor || req.headers['x-actor'] || '').trim();
+    const activityDetails = actorName ? `[${actorName}] ${diffSummary}` : diffSummary;
+
+    // Log field-level diff activity
     await pool.query(
       'INSERT INTO activity_log (incident_id, action, details) VALUES ($1, $2, $3)',
-      [id, 'UPDATED', `Status changed to ${status || 'unchanged'}`]
+      [id, 'UPDATED', activityDetails]
     );
 
-    res.json(result.rows[0]);
+    res.json(updatedRow);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
 // DELETE incident
-router.delete('/:id', async (req, res) => {
+router.delete('/:id', requireEocRole, async (req, res) => {
   try {
     const { id } = req.params;
     
@@ -472,8 +626,36 @@ router.delete('/:id', async (req, res) => {
 
 // CREATIVE OPERATIONS
 
+// POST add field / verification note to incident activity log
+router.post('/:id/notes', requireEocRole, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const rawNote = req.body && req.body.note !== undefined ? String(req.body.note).trim() : '';
+    const rawAuthor = req.body && req.body.author !== undefined ? String(req.body.author).trim() : '';
+
+    if (!rawNote) {
+      return res.status(400).json({ error: 'Note text is required and cannot be empty.' });
+    }
+
+    const check = await pool.query('SELECT id FROM incidents WHERE id = $1', [id]);
+    if (check.rows.length === 0) {
+      return res.status(404).json({ error: 'Incident not found' });
+    }
+
+    const details = rawAuthor ? `[${rawAuthor}] ${rawNote}` : rawNote;
+    const inserted = await pool.query(
+      'INSERT INTO activity_log (incident_id, action, details) VALUES ($1, $2, $3) RETURNING *',
+      [id, 'NOTE', details]
+    );
+
+    res.status(201).json(inserted.rows[0]);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // PATCH quick status update
-router.patch('/:id/status', async (req, res) => {
+router.patch('/:id/status', requireEocRole, async (req, res) => {
   try {
     const { id } = req.params;
     const { status } = req.body;
@@ -502,7 +684,7 @@ router.patch('/:id/status', async (req, res) => {
 });
 
 // POST deploy responder unit to incident
-router.post('/:id/responses', async (req, res) => {
+router.post('/:id/responses', requireEocRole, async (req, res) => {
   try {
     const { id } = req.params;
     const { responder_name, response_type, resources_deployed, notes, team_size = 4 } = req.body;
@@ -547,7 +729,7 @@ router.post('/:id/responses', async (req, res) => {
 });
 
 // POST Bulk status update
-router.post('/bulk/update-status', async (req, res) => {
+router.post('/bulk/update-status', requireEocRole, async (req, res) => {
   try {
     const { incident_ids, new_status } = req.body;
 
