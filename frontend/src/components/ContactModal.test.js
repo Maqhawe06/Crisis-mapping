@@ -189,15 +189,15 @@ describe('ContactModal accessibility and behavior', () => {
     click(trigger);
 
     const closeButton = container.querySelector('.close-button');
-    const submitButton = container.querySelector('button[type="submit"]');
+    const manageLinkButton = container.querySelector('.manage-link-trigger');
     const outsideLink = container.querySelector('#outside-link');
 
     // Initial focus is on first focusable control (closeButton)
     expect(document.activeElement).toBe(closeButton);
 
-    // Shift+Tab from first control wraps to last control (submitButton)
+    // Shift+Tab from first control wraps to last control (manageLinkButton)
     pressKey('Tab', { shiftKey: true });
-    expect(document.activeElement).toBe(submitButton);
+    expect(document.activeElement).toBe(manageLinkButton);
 
     // Tab from last control wraps back to first control (closeButton)
     pressKey('Tab');
@@ -272,5 +272,87 @@ describe('ContactModal accessibility and behavior', () => {
     click(trigger);
     expect(container.querySelector('form.contact-form')).not.toBeNull();
     expect(container.querySelector('input[name="name"]').value).toBe('');
+  });
+
+  test('submits area, selected categories, and minimum severity filters and displays active filters', async () => {
+    const fetchMock = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        contact: {
+          id: 2,
+          name: 'Thabo Moyo',
+          email: 'thabo@example.com',
+          area_filter: 'Cowdray Park',
+          categories: ['flood', 'infrastructure', 'earthquake'],
+          min_severity: 'critical',
+        },
+        manage_path: '/subscriptions/manage/tok123',
+      }),
+    });
+    global.fetch = fetchMock;
+
+    render(<TestHarness initialOpen />);
+
+    setInputValue(container.querySelector('input[name="name"]'), 'Thabo Moyo');
+    setInputValue(container.querySelector('input[name="email"]'), 'thabo@example.com');
+    setInputValue(container.querySelector('input[name="area_filter"]'), 'Cowdray Park');
+
+    // Deselect Fire and Disease, select Earthquake
+    const pills = Array.from(container.querySelectorAll('.category-pill'));
+    click(pills.find((b) => b.textContent.trim() === 'Fire'));
+    click(pills.find((b) => b.textContent.trim() === 'Disease'));
+    click(pills.find((b) => b.textContent.trim() === 'Earthquake'));
+
+    // Select Critical severity
+    const severityBtns = Array.from(container.querySelectorAll('.severity-segment'));
+    click(severityBtns.find((b) => b.textContent.trim() === 'Critical'));
+
+    const form = container.querySelector('form.contact-form');
+    await act(async () => {
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await Promise.resolve();
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body.area_filter).toBe('Cowdray Park');
+    expect(body.categories).toEqual(['flood', 'infrastructure', 'earthquake']);
+    expect(body.min_severity).toBe('critical');
+
+    const statusRegion = container.querySelector('.success-message[role="status"]');
+    expect(statusRegion.textContent).toContain('Cowdray Park');
+    expect(statusRegion.textContent).toContain('Critical');
+  });
+
+  test('switches to request manage link mode and submits email', async () => {
+    const fetchMock = jest.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        sent: true,
+        message: 'If that email address is registered, we have sent a link to manage preferences or unsubscribe.',
+      }),
+    });
+    global.fetch = fetchMock;
+
+    render(<TestHarness initialOpen />);
+
+    click(container.querySelector('.manage-link-trigger'));
+    const manageInput = container.querySelector('#manage-email');
+    expect(manageInput).not.toBeNull();
+    setInputValue(manageInput, 'existing@example.com');
+
+    const form = container.querySelector('form.contact-form');
+    await act(async () => {
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await Promise.resolve();
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/contacts/request-manage-link',
+      expect.objectContaining({ method: 'POST' })
+    );
+    expect(container.querySelector('.success-message[role="status"]').textContent).toContain(
+      'Check Your Email'
+    );
   });
 });

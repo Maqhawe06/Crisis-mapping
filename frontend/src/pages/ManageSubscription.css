@@ -1,0 +1,284 @@
+.manage-subscription-page {
+  max-width: 640px;
+  margin: 32px auto;
+  padding: 0 16px;
+}
+
+.manage-card {
+  background: #ffffff;
+  border-radius: 12px;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+  padding: 28px;
+}
+
+.manage-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid #f1f5f9;
+  margin-bottom: 20px;
+}
+
+.manage-header h1 {
+  margin: 0 0 4px 0;
+  font-size: 22px;
+  color: #0f172a;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.manage-subscriber-meta {
+  margin: 0;
+  color: #64748b;
+  font-size: 14px;
+}
+
+.manage-status-badge {
+  padding: 5px 12px;
+  border-radius: 9999px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.manage-status-badge.active {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.manage-status-badge.inactive {
+  background: #f1f5f9;
+  color: #475569;
+}
+
+.manage-status-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  color: #166534;
+  font-size: 14px;
+  margin-bottom: 16px;
+}
+
+.manage-error-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #dc2626;
+  font-size: 14px;
+  margin-bottom: 16px;
+}
+
+.manage-unsubscribed-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 8px;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #92400e;
+  margin-bottom: 20px;
+  font-size: 13px;
+}
+
+.manage-unsubscribed-notice p {
+  margin: 4px 0 0 0;
+}
+
+.manage-form {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.manage-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.manage-field label,
+.manage-field-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: #334155;
+}
+
+.manage-field input {
+  padding: 10px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font-size: 14px;
+  color: #1e293b;
+}
+
+.manage-field input:focus {
+  outline: none;
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
+}
+
+.manage-category-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.manage-category-pill {
+  padding: 8px 10px;
+  border-radius: 9999px;
+  font-size: 12px;
+  font-weight: 500;
+  background: #f1f5f9;
+  color: #475569;
+  border: 1px solid #e2e8f0;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.manage-category-pill:hover {
+  background: #e2e8f0;
+}
+
+.manage-category-pill.selected {
+  background: #2563eb;
+  color: #ffffff;
+  border-color: #2563eb;
+}
+
+.manage-severity-control {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  background: #f1f5f9;
+  padding: 4px;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+  gap: 4px;
+}
+
+.manage-severity-btn {
+  padding: 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #475569;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.manage-severity-btn.active {
+  background: #ffffff;
+  color: #0f172a;
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12);
+}
+
+.manage-actions {
+  display: flex;
+  gap: 12px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+
+.btn-save-prefs,
+.btn-unsubscribe {
+  flex: 1;
+  min-width: 160px;
+  padding: 11px 18px;
+  border-radius: 8px;
+  border: none;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  transition: all 0.2s ease;
+}
+
+.btn-save-prefs {
+  background: #2563eb;
+  color: #ffffff;
+}
+
+.btn-save-prefs:hover:not(:disabled) {
+  background: #1d4ed8;
+}
+
+.btn-unsubscribe {
+  background: #fef2f2;
+  color: #dc2626;
+  border: 1px solid #fecaca;
+}
+
+.btn-unsubscribe:hover:not(:disabled) {
+  background: #fee2e2;
+}
+
+.btn-save-prefs:disabled,
+.btn-unsubscribe:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.manage-footer {
+  margin-top: 22px;
+  padding-top: 16px;
+  border-top: 1px solid #f1f5f9;
+}
+
+.manage-back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #475569;
+  text-decoration: none;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.manage-back-link:hover {
+  color: #0f172a;
+}
+
+.manage-loading {
+  text-align: center;
+  color: #64748b;
+  padding: 24px 0;
+  margin: 0;
+}
+
+.manage-error-card {
+  text-align: center;
+}
+
+.manage-error-icon {
+  font-size: 40px;
+  color: #dc2626;
+  margin-bottom: 12px;
+}
+
+@media (max-width: 600px) {
+  .manage-category-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .manage-actions {
+    flex-direction: column;
+  }
+}

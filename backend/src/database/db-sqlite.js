@@ -1,5 +1,6 @@
 const sqlite3 = require('sqlite3').verbose();
 const path = require('path');
+const crypto = require('crypto');
 
 // Use SQLite for development (no PostgreSQL needed!)
 const dbPath = process.env.SQLITE_DB_PATH || path.join(__dirname, '../../crisis_mapping.db');
@@ -133,19 +134,67 @@ function initializeDatabase() {
     `);
     console.log('✅ Activity log table ready');
 
-    // Create contacts table for newsletter/contact registration
+    // Create contacts table for newsletter/contact registration & targeted crisis alerts
     await runStatement(`
       CREATE TABLE IF NOT EXISTS contacts (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         name VARCHAR(255) NOT NULL,
         email VARCHAR(255) NOT NULL UNIQUE,
-        subscription_type VARCHAR(50) DEFAULT 'newsletter',
+        subscription_type VARCHAR(50) DEFAULT 'alerts',
+        area_filter VARCHAR(255) DEFAULT '',
+        categories TEXT DEFAULT '[]',
+        min_severity VARCHAR(20) DEFAULT 'low',
+        manage_token VARCHAR(128),
         is_active BOOLEAN DEFAULT 1,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
         updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
       )
     `);
     console.log('✅ Contacts table ready');
+
+    // Ensure newer contact columns exist on pre-existing SQLite databases
+    const requiredContactCols = [
+      { name: 'area_filter', def: "VARCHAR(255) DEFAULT ''" },
+      { name: 'categories', def: "TEXT DEFAULT '[]'" },
+      { name: 'min_severity', def: "VARCHAR(20) DEFAULT 'low'" },
+      { name: 'manage_token', def: 'VARCHAR(128)' },
+    ];
+    const contactCols = await allStatement('PRAGMA table_info(contacts)');
+    const existingContactColNames = new Set(contactCols.map((c) => c.name));
+    for (const col of requiredContactCols) {
+      if (!existingContactColNames.has(col.name)) {
+        await runStatement(`ALTER TABLE contacts ADD COLUMN ${col.name} ${col.def}`);
+        console.log(`✅ Migrated contacts table: added ${col.name}`);
+      }
+    }
+
+    // Backfill unique manage_token for any pre-existing contacts without one
+    const contactsMissingTokens = await allStatement(
+      "SELECT id FROM contacts WHERE manage_token IS NULL OR manage_token = ''"
+    );
+    for (const row of contactsMissingTokens) {
+      const token = crypto.randomBytes(24).toString('hex');
+      await runStatement('UPDATE contacts SET manage_token = ? WHERE id = ?', [token, row.id]);
+    }
+
+    // Create alert deliveries log table (tracks SMTP, webhook, and dry-run alert dispatches)
+    await runStatement(`
+      CREATE TABLE IF NOT EXISTS alert_deliveries (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        incident_id INTEGER,
+        contact_id INTEGER,
+        recipient_email VARCHAR(255) NOT NULL,
+        subject VARCHAR(255) NOT NULL,
+        channel VARCHAR(50) NOT NULL,
+        status VARCHAR(50) NOT NULL,
+        event_type VARCHAR(50) NOT NULL,
+        error_message TEXT,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY(incident_id) REFERENCES incidents(id) ON DELETE SET NULL,
+        FOREIGN KEY(contact_id) REFERENCES contacts(id) ON DELETE SET NULL
+      )
+    `);
+    console.log('✅ Alert deliveries table ready');
 
     // Create privacy-safe product outcomes telemetry table (for Stitch Loop & grant metrics)
     await runStatement(`
@@ -168,6 +217,9 @@ function initializeDatabase() {
       'CREATE INDEX IF NOT EXISTS idx_incidents_created_at ON incidents(created_at DESC)',
       'CREATE INDEX IF NOT EXISTS idx_responses_incident_id ON responses(incident_id)',
       'CREATE INDEX IF NOT EXISTS idx_activity_log_incident_id ON activity_log(incident_id)',
+      'CREATE UNIQUE INDEX IF NOT EXISTS idx_contacts_manage_token ON contacts(manage_token)',
+      'CREATE INDEX IF NOT EXISTS idx_contacts_is_active ON contacts(is_active)',
+      'CREATE INDEX IF NOT EXISTS idx_alert_deliveries_incident_id ON alert_deliveries(incident_id)',
     ];
     for (const stmt of indexStatements) {
       await runStatement(stmt);

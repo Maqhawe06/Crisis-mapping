@@ -13,6 +13,7 @@ import ContactsAdmin from './pages/ContactsAdmin';
 import IncidentsAdmin from './pages/IncidentsAdmin';
 import CoordinationHub from './pages/CoordinationHub';
 import DemographicsForecast from './pages/DemographicsForecast';
+import ManageSubscription from './pages/ManageSubscription';
 import './App.css';
 
 function App() {
@@ -73,6 +74,7 @@ function App() {
               <Route path="/report" element={<ReportIncident onIncidentCreated={fetchIncidents} />} />
               <Route path="/admin/contacts" element={<ContactsAdmin />} />
               <Route path="/admin/incidents" element={<IncidentsAdmin />} />
+              <Route path="/subscriptions/manage/:token" element={<ManageSubscription />} />
             </Routes>
           </main>
           <ContactModal

@@ -8,6 +8,7 @@ const path = require('path');
 const ExcelJS = require('exceljs');
 const PDFDocument = require('pdfkit');
 const { parseFieldMessage } = require('../utils/openrouterParser');
+const { dispatchIncidentAlert } = require('../services/alertDispatcher');
 
 // Setup multer for file uploads
 const upload = multer({ dest: path.join(__dirname, '../../uploads/') });
@@ -398,7 +399,15 @@ router.post('/', upload.single('photo'), validateIncident, async (req, res) => {
       [result.rows[0].id, 'CREATED', `Incident reported by ${reported_by}`]
     );
 
-    res.status(201).json(result.rows[0]);
+    const createdIncident = result.rows[0];
+    res.status(201).json(createdIncident);
+
+    // Asynchronously dispatch targeted alerts without blocking or failing the HTTP response
+    setImmediate(() => {
+      dispatchIncidentAlert(createdIncident, 'incident_created').catch((dispatchErr) => {
+        console.error('Async incident alert dispatch failed:', dispatchErr);
+      });
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -495,7 +504,15 @@ router.patch('/:id/status', async (req, res) => {
       [id, 'STATUS_CHANGE', `Status updated to ${status.toUpperCase()}`]
     );
 
-    res.json(result.rows[0]);
+    const updatedIncident = result.rows[0];
+    res.json(updatedIncident);
+
+    // Asynchronously dispatch targeted alerts without blocking or failing the HTTP response
+    setImmediate(() => {
+      dispatchIncidentAlert(updatedIncident, 'incident_status_updated').catch((dispatchErr) => {
+        console.error('Async status update alert dispatch failed:', dispatchErr);
+      });
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
