@@ -1,10 +1,34 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { MapContainer, TileLayer, Marker, Circle } from 'react-leaflet';
 import './IncidentDetail.css';
-import { FiArrowLeft, FiEdit2, FiTrash2, FiSend, FiCheckCircle, FiAlertCircle, FiUsers } from 'react-icons/fi';
+import { FiArrowLeft, FiEdit2, FiTrash2, FiSend, FiCheckCircle, FiAlertCircle, FiUsers, FiCamera } from 'react-icons/fi';
+import {
+  ALLOWED_PHOTO_ACCEPT,
+  validatePhotoFile,
+  formatFileSize,
+  formatPhotoType,
+} from '../utils/photoValidation';
+import { parseApiErrorResponse } from '../utils/offlineQueue';
 
 const STATUS_STEPS = ['reported', 'verified', 'responding', 'resolved'];
+const EDITABLE_INCIDENT_FIELDS = [
+  'title',
+  'description',
+  'category',
+  'severity',
+  'status',
+  'latitude',
+  'longitude',
+  'location_name',
+  'reported_by',
+  'reporter_type',
+  'reporter_organization',
+  'reporter_contact',
+  'reporter_email',
+  'affected_people',
+  'estimated_damage',
+];
 
 function IncidentDetail({ role = 'eoc' }) {
   const { id } = useParams();
@@ -14,6 +38,12 @@ function IncidentDetail({ role = 'eoc' }) {
   const [notFound, setNotFound] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [formData, setFormData] = useState({});
+  const [editPhotoFile, setEditPhotoFile] = useState(null);
+  const [editPhotoPreviewUrl, setEditPhotoPreviewUrl] = useState(null);
+  const [removeExistingPhoto, setRemoveExistingPhoto] = useState(false);
+  const [editPhotoError, setEditPhotoError] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const editFileInputRef = useRef(null);
   const [statusUpdating, setStatusUpdating] = useState(false);
   const [dispatchForm, setDispatchForm] = useState({
     responder_name: '',
@@ -55,25 +85,128 @@ function IncidentDetail({ role = 'eoc' }) {
     fetchIncident();
   }, [fetchIncident]);
 
+  useEffect(() => {
+    if (!editPhotoFile || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
+      setEditPhotoPreviewUrl(null);
+      return undefined;
+    }
+    const objectUrl = URL.createObjectURL(editPhotoFile);
+    setEditPhotoPreviewUrl(objectUrl);
+    return () => {
+      if (typeof URL.revokeObjectURL === 'function') {
+        URL.revokeObjectURL(objectUrl);
+      }
+    };
+  }, [editPhotoFile]);
+
   const showToast = (msg, type = 'success') => {
     setFeedback({ msg, type });
     setTimeout(() => setFeedback(null), 3500);
   };
 
+  const resetPhotoEditState = () => {
+    setEditPhotoFile(null);
+    setRemoveExistingPhoto(false);
+    setEditPhotoError(null);
+    if (editFileInputRef.current) {
+      editFileInputRef.current.value = '';
+    }
+  };
+
+  const handleStartEditing = () => {
+    setFormData(incident || {});
+    resetPhotoEditState();
+    setIsEditing(true);
+  };
+
+  const handleCancelEditing = () => {
+    setFormData(incident || {});
+    resetPhotoEditState();
+    setIsEditing(false);
+  };
+
+  const handleEditPhotoChange = (e) => {
+    const selected = e.target.files && e.target.files[0];
+    if (!selected) return;
+
+    const validation = validatePhotoFile(selected);
+    if (!validation.valid) {
+      setEditPhotoError(validation.error);
+      if (e.target) {
+        e.target.value = '';
+      }
+      return;
+    }
+
+    setEditPhotoError(null);
+    setEditPhotoFile(selected);
+    setRemoveExistingPhoto(false);
+  };
+
+  const handleRemoveEditPhoto = () => {
+    if (editPhotoFile) {
+      setEditPhotoFile(null);
+      setEditPhotoError(null);
+      if (editFileInputRef.current) {
+        editFileInputRef.current.value = '';
+      }
+      return;
+    }
+    if (incident?.photo_url) {
+      setRemoveExistingPhoto(true);
+      setEditPhotoError(null);
+    }
+  };
+
+  const handleReplaceEditPhotoClick = () => {
+    if (editFileInputRef.current) {
+      editFileInputRef.current.click();
+    }
+  };
+
   const handleSave = async () => {
+    if (saving) return;
     try {
+      setSaving(true);
+      const payload = new FormData();
+      EDITABLE_INCIDENT_FIELDS.forEach((field) => {
+        const val = formData[field];
+        if (val !== undefined && val !== null) {
+          payload.append(field, val);
+        }
+      });
+
+      if (editPhotoFile) {
+        payload.append('photo', editPhotoFile);
+      } else if (removeExistingPhoto) {
+        payload.append('remove_photo', 'true');
+      }
+
       const response = await fetch(`/api/incidents/${id}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(formData),
+        body: payload,
       });
-      if (!response.ok) throw new Error('Update failed');
+
+      if (!response.ok) {
+        const parsedError = await parseApiErrorResponse(response);
+        showToast(parsedError.summary || 'Failed to update incident.', 'error');
+        return;
+      }
+
+      const updatedIncident = await response.json();
+      setIncident((prev) => ({
+        ...(prev || {}),
+        ...updatedIncident,
+      }));
+      resetPhotoEditState();
       await fetchIncident();
       setIsEditing(false);
       showToast('Incident details updated.');
     } catch (error) {
       console.error('Error updating incident:', error);
       showToast('Failed to update incident.', 'error');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -185,7 +318,7 @@ function IncidentDetail({ role = 'eoc' }) {
         <div className="actions">
           {!isEditing && (
             <>
-              <button className="btn-secondary" onClick={() => setIsEditing(true)}>
+              <button className="btn-secondary" onClick={handleStartEditing}>
                 <FiEdit2 /> Edit
               </button>
               <button className="btn-danger" onClick={handleDelete}>
@@ -276,9 +409,117 @@ function IncidentDetail({ role = 'eoc' }) {
               <input type="number" step="0.00001" value={formData.longitude ?? ''} onChange={(e) => setFormData({ ...formData, longitude: e.target.value })} />
             </div>
           </div>
+          <div className="form-group edit-photo-group">
+            <label htmlFor="edit-incident-photo-input">Field Photo (Optional)</label>
+            <input
+              ref={editFileInputRef}
+              id="edit-incident-photo-input"
+              type="file"
+              accept={ALLOWED_PHOTO_ACCEPT}
+              onChange={handleEditPhotoChange}
+              className={
+                editPhotoFile || (incident.photo_url && !removeExistingPhoto)
+                  ? 'edit-photo-input-hidden'
+                  : 'edit-photo-input'
+              }
+            />
+            {editPhotoFile ? (
+              <div className="edit-photo-preview-card" data-testid="edit-photo-preview">
+                <div className="edit-photo-preview-main">
+                  {editPhotoPreviewUrl ? (
+                    <img
+                      src={editPhotoPreviewUrl}
+                      alt={`New incident preview: ${editPhotoFile.name}`}
+                      className="edit-photo-thumb"
+                    />
+                  ) : (
+                    <div className="edit-photo-thumb edit-photo-placeholder" aria-hidden="true">
+                      <FiCamera />
+                    </div>
+                  )}
+                  <div className="edit-photo-meta">
+                    <p className="edit-photo-name">{editPhotoFile.name}</p>
+                    <p className="edit-photo-details">
+                      {formatPhotoType(editPhotoFile.type)} · {formatFileSize(editPhotoFile.size)} · Ready to upload
+                    </p>
+                  </div>
+                </div>
+                <div className="edit-photo-actions">
+                  <button
+                    type="button"
+                    className="btn-photo-replace"
+                    onClick={handleReplaceEditPhotoClick}
+                  >
+                    Replace Photo
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-photo-remove"
+                    onClick={handleRemoveEditPhoto}
+                  >
+                    Remove
+                  </button>
+                </div>
+              </div>
+            ) : incident.photo_url && !removeExistingPhoto ? (
+              <div className="edit-photo-preview-card" data-testid="existing-photo-preview">
+                <div className="edit-photo-preview-main">
+                  <img
+                    src={incident.photo_url}
+                    alt="Current incident"
+                    className="edit-photo-thumb"
+                  />
+                  <div className="edit-photo-meta">
+                    <p className="edit-photo-name">Current incident photo</p>
+                    <p className="edit-photo-details">Saved on server · Replace or remove below</p>
+                  </div>
+                </div>
+                <div className="edit-photo-actions">
+                  <button
+                    type="button"
+                    className="btn-photo-replace"
+                    onClick={handleReplaceEditPhotoClick}
+                  >
+                    Replace Photo
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-photo-remove"
+                    onClick={handleRemoveEditPhoto}
+                  >
+                    Remove
+                  </button>
+                </div>
+              </div>
+            ) : (
+              removeExistingPhoto &&
+              incident.photo_url && (
+                <div className="edit-photo-removed-notice">
+                  <span>Current photo will be removed when you save.</span>
+                  <button
+                    type="button"
+                    className="btn-photo-undo"
+                    onClick={() => setRemoveExistingPhoto(false)}
+                  >
+                    Keep Current Photo
+                  </button>
+                </div>
+              )
+            )}
+            <p className="edit-photo-helper">Accepted: JPEG, PNG, WebP up to 5 MB</p>
+            {editPhotoError && (
+              <p className="edit-photo-error" role="alert">
+                {editPhotoError}
+              </p>
+            )}
+          </div>
           <div className="form-row">
-            <button className="btn-primary" onClick={handleSave}>Save Changes</button>
-            <button className="btn-secondary" onClick={() => setIsEditing(false)}>Cancel</button>
+            <button type="button" className="btn-primary" onClick={handleSave} disabled={saving}>
+              {saving ? 'Saving...' : 'Save Changes'}
+            </button>
+            <button type="button" className="btn-secondary" onClick={handleCancelEditing} disabled={saving}>
+              Cancel
+            </button>
           </div>
         </div>
       ) : (
